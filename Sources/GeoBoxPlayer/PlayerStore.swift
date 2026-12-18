@@ -5,10 +5,11 @@ import PlayerCore
 
 @MainActor
 final class PlayerStore: ObservableObject {
-    @Published var project = PlayerProject()
-    @Published var fileURL: URL?
+    private(set) var remoteRevision = UUID()
+    @Published var project = PlayerProject() { didSet { remoteRevision = UUID() } }
+    @Published var fileURL: URL? { didSet { remoteRevision = UUID() } }
     @Published var isDirty = false
-    @Published var locked = false
+    @Published var locked = false { didSet { remoteRevision = UUID() } }
     @Published var selectedPlaylistID: UUID?
     @Published var selectedTrackID: UUID?
     @Published var showingProject = true

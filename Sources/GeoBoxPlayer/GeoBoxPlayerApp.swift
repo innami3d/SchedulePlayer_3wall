@@ -5,6 +5,7 @@ import AppKit
 struct GeoBoxPlayerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var store = PlayerStore()
+    @StateObject private var remote = RemoteLink()
     var body: some Scene {
         Window("GeoBox Player", id: "workspace") {
             WorkspaceView(store: store, engine: store.engine, library: store.library)
@@ -25,6 +26,11 @@ struct GeoBoxPlayerApp: App {
             CommandGroup(replacing: .undoRedo) {
                 Button("取り消す") { store.undo() }.keyboardShortcut("z").disabled(store.locked || store.undoStack.isEmpty)
                 Button("やり直す") { store.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(store.locked)
+            }
+            CommandMenu("Web操作") {
+                Button("接続設定…") { remote.configure(store) }
+                Button("切断") { remote.disconnect() }.disabled(!remote.enabled)
+                Text(remote.status)
             }
             CommandMenu("再生") {
                 Button("出力開始") { store.engine.startProject() }.disabled(store.locked)
