@@ -4,16 +4,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GeoBox Player | Web操作</title>
 <link rel="stylesheet" href="/style.css">
-<header><strong><i>▶</i> GeoBox Player</strong><span id="link">未接続</span><button hidden id="logout">切断</button></header>
+<header><strong><i>▶</i> GeoBox Player</strong><span id="peers"></span><span id="link">未接続</span><button hidden id="logout">切断</button></header>
 <main>
 <form id="login">
 <small>GEOBOX　/　REMOTE</small>
 <h1>プレイヤーに接続</h1>
-<label>Web操作用キー<input id="key" required type="password" minlength="32" autocomplete="off"></label>
+<label>操作用または閲覧専用キー<input id="key" required type="password" minlength="32" autocomplete="off"></label>
 <button class="primary">接続</button>
 <p>Macの「Web操作」から同じ中継先に接続してください。</p>
 </form>
 <div id="result" role="status"></div>
+<div id="conflict" hidden>ほかの操作で内容が更新されました。入力中の内容は送信していません。 <button id="reload">入力を破棄して最新版を表示</button></div>
 <div id="console" hidden>
 <section><div id="transport" class="row"></div>
 <p id="status"></p>

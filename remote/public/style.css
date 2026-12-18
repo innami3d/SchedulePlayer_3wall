@@ -35,3 +35,6 @@ aside button{width:100%;margin:3px 0;text-align:left}
 #result{color:#ffce85;min-height:34px;padding:6px 0}
 [hidden]{display:none!important}
 @media(max-width:780px){.workspace{grid-template-columns:1fr}aside{display:flex;gap:6px;overflow:auto}aside button{width:auto;white-space:nowrap}aside h3{display:none}section{padding:14px}.meters{display:grid}h2{width:100%;overflow-wrap:anywhere}button{min-height:44px}}
+#peers{color:var(--accent);font-size:13px;font-variant-numeric:tabular-nums}
+#conflict{background:#452f1c;color:#ffdeac;padding:12px;border-radius:10px;margin-bottom:12px}
+#conflict button{margin:5px}

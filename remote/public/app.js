@@ -1,4 +1,5 @@
 const $ = id => document.getElementById(id)
+let viewer = false, editing = false, conflict = false
 let socket, state, nonce, received, page = 'devices', pending = false
 const node = (tag, text, className) => {
   const el = document.createElement(tag)
@@ -36,11 +37,12 @@ function select(options, value) {
 }
 function button(text,fn,cls='',readOnly=false) {
   const el = node('button',text,cls)
-  el.disabled = !readOnly && state.locked
+  el.disabled = !readOnly && (state.locked || viewer || conflict)
   el.onclick = fn
   return el
 }
 function send(action,args={}) {
+  if (conflict || (viewer && action!=='week')) return
   if (!state || socket?.readyState !== 1 || pending || Date.now()-received > 4500) return
   pending = true
   $('result').textContent = '送信中…'
@@ -50,6 +52,9 @@ const action = (text,cmd,args={},cls='',question) => button(text,()=>{
   if (!question || confirm(question)) send(cmd,args)
 },cls)
 function offline(message) {
+  $('peers').textContent = ''
+  $('conflict').hidden = true
+  editing = conflict = false
   state = null
   pending = false
   $('console').hidden = true
@@ -70,6 +75,7 @@ function connect() {
   const ws = socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/relay')
   ws.onopen = () => ws.send('web '+sessionKey)
   ws.onclose = e => {
+    if (socket!==ws) return
     clearTimeout(retry)
     if (sessionKey && ![1008,4009].includes(e.code) && retryCount < 8) {
       offline('再接続中…')
@@ -83,6 +89,7 @@ function connect() {
     $('logout').hidden = true
   }
   ws.onmessage = e => {
+    if (socket!==ws) return
     const data = JSON.parse(e.data)
     clearTimeout(retry)
     if (data.offline) {
@@ -91,14 +98,28 @@ function connect() {
       if (location.protocol === 'https:') retry = setTimeout(()=>ws.close(),15000)
       return
     }
+    if (data.role) {
+      viewer = data.role === 'viewer'
+      $('peers').textContent = (viewer?'閲覧専用':'操作可能')+' · 接続中 '+data.connections+' 台'
+      return
+    }
     retryCount = 0
     received = Date.now()
-    nonce = data.nonce
-    if (data.snapshot) {
-      state = data.snapshot
+    if (data.nonce) nonce = data.nonce
+    if (data.done) {
       pending = false
       $('result').textContent = data.result || ''
-      render()
+    }
+    if (data.snapshot) {
+      const changed = state?.revision !== data.snapshot.revision
+      const redraw = changed || data.done || state?.loadingWeek || state?.dirty !== data.snapshot.dirty
+      if (editing && changed && (!data.done || data.rejected || data.result?.startsWith('操作できません'))) {
+        conflict = true
+        $('conflict').hidden = false
+        for (const el of document.querySelectorAll('#console button,#console select,#console input')) el.disabled=true
+      }
+      state = data.snapshot
+      if (redraw && !conflict) render()
     }
     if (!state) return
     $('console').hidden = false
@@ -123,7 +144,17 @@ setInterval(()=>{
 },1000)
 
 const panel = $('panel')
+panel.addEventListener('input', e => {
+  if (!viewer && page!=='devices' && e.target.type!=='date') editing=true
+})
+$('reload').onclick = () => {
+  conflict=false
+  $('conflict').hidden=true
+  $('result').textContent=''
+  render()
+}
 function render() {
+  editing=false
   const {project:p,dirty,saved} = state
   const save = action('保存','save')
   save.disabled ||= !saved
@@ -148,7 +179,10 @@ function render() {
   if (list) playlist(list)
   else if (page==='schedule') schedule()
   else devices()
-  if (state.locked) panel.querySelectorAll('input,select').forEach(el=>el.disabled=true)
+  if (viewer && page==='schedule') {
+    for (const btn of panel.querySelectorAll('button')) if (btn.textContent==='編集') btn.hidden=true
+  }
+  if (state.locked || viewer) panel.querySelectorAll('input:not([type=date]),select').forEach(el=>el.disabled=true)
 }
 
 function devices() {
@@ -253,12 +287,13 @@ function schedule() {
     button('今日',()=>send('week',{day:Date.now()}),'',true),button('次週',()=>step(7),'',true)),
     grid(field('表示開始日',day),p.playlists.length && button('＋ 予定を追加',()=>edit(), 'primary')),
     node('p','7日間に開始する予定 · ブラウザの現地時刻で表示・入力（Macのタイムゾーン '+zone+'）'),editor)
+  if (state.loadingWeek) return panel.append(node('p','予定を更新中…'))
   if (!events.length) panel.append(node('p',p.playlists.length?'この週に予定はありません。':'プレイリストを作成してください。'))
   for (const event of events) {
     const item = p.playlists.find(x=>x.id===event.entry.playlistID)
     const format = ms=>dateText(ms).replace('T',' ')
     panel.append(group('block',node('small',format(event.start)+' 〜 '+format(event.end)),
       row(node('b',(item?.lane==='video'?'映像':'音声')+' · '+item?.name),
-        node('span',repeats[event.entry.repetition]),button('編集',()=>edit(event)))))
+        node('span',repeats[event.entry.repetition]+' · IN '+event.entry.fades.fadeIn+'秒 / OUT '+event.entry.fades.fadeOut+'秒'),button('編集',()=>edit(event)))))
   }
 }
