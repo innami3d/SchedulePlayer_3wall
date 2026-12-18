@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs'
 import { timingSafeEqual } from 'node:crypto'
 import { WebSocketServer, WebSocket } from 'ws'
 
-export function relay(playerKey, webKey) {
+export function relay(playerKey, webKey, { staticFiles = true } = {}) {
   if (![playerKey, webKey].every(k => typeof k === 'string' && k.length >= 32) || playerKey === webKey)
     throw Error('Set distinct PLAYER_KEY and WEB_KEY (32+ characters)')
   const files = new Map()
-  for (const [path, mime] of [['index.html','text/html'],['app.js','text/javascript'],['style.css','text/css']]) {
+  if (staticFiles) for (const [path, mime] of [['index.html','text/html'],['app.js','text/javascript'],['style.css','text/css']]) {
     files.set('/'+path, [mime, readFileSync(new URL('./public/'+path, import.meta.url))])
   }
   const http = createServer((req,res) => {
@@ -20,7 +20,7 @@ export function relay(playerKey, webKey) {
       'X-Content-Type-Options':'nosniff'
     }).end(file[1])
   })
-  const server = new WebSocketServer({ server:http, path:'/', maxPayload:4*1024*1024 })
+  const server = new WebSocketServer({ server:http, maxPayload:4*1024*1024 })
   const peers = new Map()
   function send(role, data) {
     const ws = peers.get(role)
@@ -33,6 +33,7 @@ export function relay(playerKey, webKey) {
     else send('player', peers.has('web') ? '{"action":"sync"}' : 'idle')
   }
   server.on('connection', (ws,req) => {
+    if (!['/','/api/relay'].includes(req.url)) return ws.close(1008)
     let role
     let count = 0
     let last = Date.now()

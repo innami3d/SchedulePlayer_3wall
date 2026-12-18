@@ -56,23 +56,42 @@ function offline(message) {
   $('link').textContent = message
   $('result').textContent = ''
 }
+let retry, retryCount = 0, sessionKey
 $('login').onsubmit = event => {
   event.preventDefault()
-  const key = $('key').value
+  sessionKey = $('key').value
   $('key').value = ''
   $('login').hidden = true
   $('logout').hidden = false
-  offline('接続中…')
-  const ws = socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/')
-  ws.onopen = () => ws.send('web '+key)
+  connect()
+}
+function connect() {
+  offline(retryCount ? '再接続中…' : '接続中…')
+  const ws = socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/relay')
+  ws.onopen = () => ws.send('web '+sessionKey)
   ws.onclose = e => {
+    clearTimeout(retry)
+    if (sessionKey && ![1008,4009].includes(e.code) && retryCount < 8) {
+      offline('再接続中…')
+      retry = setTimeout(connect, Math.min(15000, 1000 * ++retryCount))
+      return
+    }
+    sessionKey = null
+    retryCount = 0
     offline(e.code === 4009 ? '他の端末が操作中です' : e.code === 1008 ? '認証に失敗しました' : '未接続')
     $('login').hidden = false
     $('logout').hidden = true
   }
   ws.onmessage = e => {
     const data = JSON.parse(e.data)
-    if (data.offline) return offline('Macの接続待ち')
+    clearTimeout(retry)
+    if (data.offline) {
+      offline('Macの接続待ち')
+      // A new connection may land on the instance with the player.
+      if (location.protocol === 'https:') retry = setTimeout(()=>ws.close(),15000)
+      return
+    }
+    retryCount = 0
     received = Date.now()
     nonce = data.nonce
     if (data.snapshot) {
@@ -87,7 +106,15 @@ $('login').onsubmit = event => {
     for (const id of ['status','audio','video']) $(id).textContent = data[id] || '待機中'
   }
 }
-$('logout').onclick = () => socket?.close()
+$('logout').onclick = () => {
+  clearTimeout(retry)
+  sessionKey = null
+  retryCount = 0
+  socket?.close()
+  offline('未接続')
+  $('login').hidden = false
+  $('logout').hidden = true
+}
 setInterval(()=>{
   if (state && Date.now()-received > 5000) {
     offline('通信が途切れました')

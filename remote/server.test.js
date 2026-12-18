@@ -37,3 +37,28 @@ test('authentication, no offline queue, forwarding, disconnect',async t => {
   mac.close()
   assert.equal(await receive(browser),'{"offline":true}')
 })
+
+test('production entry point links Mac and browser on /api/relay',async t => {
+  process.env.PLAYER_KEY = 'M'.repeat(40)
+  process.env.WEB_KEY = 'B'.repeat(40)
+  const {default:http} = await import('./api/relay.js')
+  delete process.env.PLAYER_KEY
+  delete process.env.WEB_KEY
+  http.listen(0,'127.0.0.1')
+  t.after(()=>http.close())
+  await once(http,'listening')
+  const host = '127.0.0.1:'+http.address().port
+  const url = 'ws://'+host+'/api/relay'
+  const mac = new WebSocket(url)
+  t.after(()=>mac.terminate())
+  await once(mac,'open')
+  mac.send('player '+'M'.repeat(40))
+  assert.equal((await once(mac,'message'))[0].toString(),'idle')
+  const web = new WebSocket(url,{origin:'https://'+host})
+  t.after(()=>web.terminate())
+  await once(web,'open')
+  web.send('web '+'B'.repeat(40))
+  assert.equal((await once(mac,'message'))[0].toString(),'{"action":"sync"}')
+  mac.send('{"status":"ready"}')
+  assert.equal((await once(web,'message'))[0].toString(),'{"status":"ready"}')
+})
