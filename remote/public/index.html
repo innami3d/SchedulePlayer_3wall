@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GeoBox Player | Web操作</title>
+<link rel="stylesheet" href="/style.css">
+<header><strong><i>▶</i> GeoBox Player</strong><span id="link">未接続</span><button hidden id="logout">切断</button></header>
+<main>
+<form id="login">
+<small>GEOBOX　/　REMOTE</small>
+<h1>プレイヤーに接続</h1>
+<label>Web操作用キー<input id="key" required type="password" minlength="32" autocomplete="off"></label>
+<button class="primary">接続</button>
+<p>Macの「Web操作」から同じ中継先に接続してください。</p>
+</form>
+<div id="result" role="status"></div>
+<div id="console" hidden>
+<section><div id="transport" class="row"></div>
+<p id="status"></p>
+<div class="meters"><article><small>VIDEO　映像</small><div id="video"></div></article><article><small>AUDIO　音声</small><div id="audio"></div></article></div>
+</section>
+<div class="workspace"><aside id="nav"></aside><section id="panel"></section></div>
+</div>
+</main>
+<script type="module" src="/app.js"></script>
+</html>
