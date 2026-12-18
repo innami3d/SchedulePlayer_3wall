@@ -7,6 +7,10 @@ Mac miniから1系統の4K映像を送出する、macOS向けSwiftアプリで�
 - 対応OS：macOS 14以降
 - 仕様：[REQUIREMENTS.md](REQUIREMENTS.md)
 
+## Web操作（任意）
+
+「Web操作」メニューから中継に接続するとブラウザから出力・編集できます。初期状態はオフです。[ローカルでの試用・デプロイ・操作範囲](docs/WEB_REMOTE.md)
+
 ## 開発
 
 Xcodeで`Package.swift`を開き、GeoBoxPlayerを実行します。

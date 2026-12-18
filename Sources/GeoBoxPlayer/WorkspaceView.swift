@@ -7,6 +7,7 @@ struct WorkspaceView: View {
     @ObservedObject var store: PlayerStore
     @ObservedObject var engine: PlaybackEngine
     @ObservedObject var library: MediaLibrary
+    @ObservedObject var remote: RemoteLink
     var body: some View {
         VStack(spacing: 0) {
             HSplitView {
@@ -29,6 +30,9 @@ struct WorkspaceView: View {
             HStack {
                 Label(engine.status, systemImage: "play.rectangle")
                 Spacer()
+                if remote.enabled {
+                    Label(remote.status, systemImage: "network").foregroundStyle(.orange)
+                }
                 Text(library.summary)
                 if store.locked { Label("時刻再生のみ", systemImage: "lock.fill") }
             }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 10)

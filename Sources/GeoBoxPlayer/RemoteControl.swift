@@ -17,7 +17,7 @@ struct RemoteCommand: Decodable {
 
 extension PlayerStore {
     // Only direct children of the saved project's Media folder are selectable.
-    func remoteFiles() -> [URL] {
+    nonisolated static func remoteFiles(in directory: URL?) -> [URL] {
         guard let folder = directory?.appendingPathComponent("Media"),
               folder.resolvingSymlinksInPath().path == folder.standardizedFileURL.path,
               let files = try? FileManager.default.contentsOfDirectory(at: folder,
@@ -84,7 +84,7 @@ extension PlayerStore {
             try select()
             moveTrack(t.id, before: c.before)
         case "add", "replace":
-            guard let p, let url = remoteFiles().first(where: { $0.lastPathComponent == c.file }),
+            guard let p, let url = Self.remoteFiles(in: directory).first(where: { $0.lastPathComponent == c.file }),
                   let kind = MediaKind.identify(url), kind.accepts(p.lane) else { throw invalid }
             try select()
             if c.action == "add" { addFiles([url]) }

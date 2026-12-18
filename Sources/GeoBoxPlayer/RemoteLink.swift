@@ -6,6 +6,7 @@ private struct RemoteSnapshot: Encodable {
     struct Device: Encodable { let id, name: String }
     struct Event: Encodable {
         let entry: CalendarEntry
+        let seriesRepeat: ScheduleRepeat?
         let start, end: Date
     }
     let revision: UUID
@@ -13,7 +14,7 @@ private struct RemoteSnapshot: Encodable {
     let project: PlayerProject
     let displays, audio: [Device]
     let rates: [Double]
-    let files: [String]
+    var files: [String] = []
     let week: Date
     let events: [Event]
     let zone: String
@@ -36,14 +37,18 @@ private struct RemoteSnapshot: Encodable {
         displays = store.devices.displays.map { Device(id: String($0.id), name: $0.name) }
         audio = store.devices.audio.map { Device(id: $0.id, name: $0.name) }
         rates = store.selectedDisplay?.rates ?? []
-        files = store.remoteFiles().map(\.lastPathComponent)
         let calendar = Calendar.current
         zone = calendar.timeZone.identifier
         week = calendar.startOfDay(for: day)
         let last = calendar.date(byAdding: .day, value: 7, to: week)!
+        var repetitions: [UUID: ScheduleRepeat] = [:]
+        for entry in store.project.calendarEntries ?? [] { repetitions[entry.id] = entry.repetition }
         events = CalendarScheduler.occurrences(project: store.project, from: week, through: last.addingTimeInterval(-1))
             .sorted { $0.interval.start < $1.interval.start }
-            .map { Event(entry: $0.entry, start: $0.interval.start, end: $0.interval.end) }
+            .map { item in
+                Event(entry: item.entry, seriesRepeat: item.entry.parentSeriesID.flatMap { repetitions[$0] },
+                      start: item.interval.start, end: item.interval.end)
+            }
     }
 }
 
@@ -145,12 +150,12 @@ final class RemoteLink: ObservableObject {
             guard case .string(let string) = message else { continue }
             last = .now
             if string == "idle" {
-                status = "接続済み・待機"
+                if status != "接続済み・待機" { status = "接続済み・待機" }
                 revision = nil
                 tickets.removeAll()
                 continue
             }
-            status = "Web操作中"
+            if status != "Web操作中" { status = "Web操作中" }
             let data = Data(string.utf8)
             guard let request = try? decoder.decode(Request.self, from: data) else { continue }
             tickets = tickets.filter { $0.value.duration(to: .now) < .seconds(5) }
@@ -183,7 +188,14 @@ final class RemoteLink: ObservableObject {
                 let remaining = media.duration - elapsed
                 return track.filename + (remaining.isFinite ? String(format: " · 残り %.0f 秒", max(0, remaining)) : "")
             }
-            let update = Update(nonce: nonce, snapshot: changed ? RemoteSnapshot(store, day: day) : nil,
+            var snapshot = changed ? RemoteSnapshot(store, day: day) : nil
+            if changed, let directory = store.directory {
+                snapshot?.files = await Task.detached {
+                    PlayerStore.remoteFiles(in: directory).map(\.lastPathComponent)
+                }.value
+                try Task.checkCancellation()
+            }
+            let update = Update(nonce: nonce, snapshot: snapshot,
                                 status: store.engine.status, video: playing(.video), audio: playing(.audio), result: result)
             let bytes = try await Task.detached { try encoder.encode(update) }.value
             try await ws.send(.string(String(decoding: bytes, as: UTF8.self)))

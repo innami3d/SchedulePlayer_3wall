@@ -8,9 +8,9 @@ struct GeoBoxPlayerApp: App {
     @StateObject private var remote = RemoteLink()
     var body: some Scene {
         Window("GeoBox Player", id: "workspace") {
-            WorkspaceView(store: store, engine: store.engine, library: store.library)
+            WorkspaceView(store: store, engine: store.engine, library: store.library, remote: remote)
                 .frame(minWidth: 1000, minHeight: 700)
-                .onAppear { delegate.store = store }
+                .onAppear { delegate.store = store; delegate.remote = remote }
                 .background(ControlWindowReader { window in delegate.attachControlWindow(window, store: store) }.allowsHitTesting(false))
         }
         .windowStyle(.titleBar)
@@ -44,6 +44,7 @@ struct GeoBoxPlayerApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var remote: RemoteLink?
     weak var store: PlayerStore? {
         didSet { if let pendingURL, let store { self.pendingURL = nil; store.openProject(at: pendingURL) } }
     }
@@ -79,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let store else { return .terminateNow }
         if terminationInProgress { return .terminateLater }
         if !store.confirmDiscard() { return .terminateCancel }
+        remote?.disconnect()
         if store.engine.outputIsActive {
             terminationInProgress = true
             Task { @MainActor in await store.engine.shutdown(); sender.reply(toApplicationShouldTerminate: true) }
