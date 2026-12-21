@@ -10,7 +10,7 @@ struct GeoBoxPlayerApp: App {
         Window("GeoBox Player", id: "workspace") {
             WorkspaceView(store: store, engine: store.engine, library: store.library, remote: remote)
                 .frame(minWidth: 1000, minHeight: 700)
-                .onAppear { delegate.store = store; delegate.remote = remote }
+                .onAppear { delegate.store = store; delegate.remote = remote; remote.startOnce(store) }
                 .background(ControlWindowReader { window in delegate.attachControlWindow(window, store: store) }.allowsHitTesting(false))
         }
         .windowStyle(.titleBar)
@@ -29,7 +29,10 @@ struct GeoBoxPlayerApp: App {
             }
             CommandMenu("Web操作") {
                 Button("接続設定…") { remote.configure(store) }
-                Button("切断") { remote.disconnect() }.disabled(!remote.enabled)
+                Button("保存した設定で再接続") { remote.resume(store) }.disabled(remote.enabled || !remote.registered)
+                Button("切断（自動接続を停止）") { remote.pause() }.disabled(!remote.enabled && !remote.automatic)
+                Button("接続情報を削除…") { remote.forget() }
+                if remote.saveFailed { Text("キー保存失敗・今回のみ接続") }
                 Text(remote.status)
             }
             CommandMenu("再生") {

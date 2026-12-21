@@ -59,11 +59,81 @@ final class RemoteLink: ObservableObject {
     private var socket: URLSessionWebSocketTask?
     var enabled: Bool { connection != nil }
 
+    private let vault: RemoteVault
+    private let defaults: UserDefaults
+    private var started = false
+    @Published private(set) var registered: Bool
+    @Published private(set) var automatic: Bool
+    @Published private(set) var saveFailed = false
+
+    init(vault: RemoteVault = RemoteVault(), defaults: UserDefaults = .standard) {
+        self.vault = vault
+        self.defaults = defaults
+        registered = defaults.bool(forKey: "remoteRegistered")
+        automatic = defaults.bool(forKey: "remoteAutomatic")
+    }
+
+    private func setAutomatic(_ value: Bool) {
+        automatic = value
+        defaults.set(value, forKey: "remoteAutomatic")
+    }
+
+    func startOnce(_ store: PlayerStore) {
+        guard !started else { return }
+        started = true
+        if automatic && registered && !enabled { resume(store) }
+    }
+
+    func resume(_ store: PlayerStore) {
+        guard !enabled else { return }
+        status = "接続中"
+        connection = Task {
+            do {
+                let saved = try await vault.read()
+                guard !Task.isCancelled else { return }
+                guard let saved else {
+                    pause()
+                    status = "接続設定が必要です"
+                    return
+                }
+                setAutomatic(true)
+                connect(store, url: saved.url, key: saved.key)
+            } catch {
+                guard !Task.isCancelled else { return }
+                disconnect()
+                status = "キーチェーンを確認してください"
+            }
+        }
+    }
+
+    func pause() {
+        setAutomatic(false)
+        disconnect()
+    }
+
+    func forget() {
+        let alert = NSAlert()
+        alert.messageText = "このMacの接続情報を削除しますか？"
+        alert.informativeText = "Web操作を切断し、次回の接続にはキーが必要になります。再生は継続します。"
+        alert.addButton(withTitle: "削除")
+        alert.addButton(withTitle: "キャンセル")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        pause()
+        Task {
+            do {
+                try await vault.remove()
+                registered = false
+                defaults.removeObject(forKey: "remoteRegistered")
+                defaults.removeObject(forKey: "remoteURL")
+            } catch { status = "キーチェーンから削除できませんでした" }
+        }
+    }
+
     func configure(_ store: PlayerStore) {
         let alert = NSAlert()
         alert.messageText = "Web操作を有効にする"
-        alert.informativeText = "信頼できる中継先のみ指定してください。接続中は機器名、素材名、予定を共有し、編集と出力操作を許可します。解除はMacで行います。"
-        let address = NSTextField(string: UserDefaults.standard.string(forKey: "remoteURL") ?? "ws://127.0.0.1:8787")
+        alert.informativeText = "信頼できる中継先のみ指定してください。接続中は機器名、素材名、予定を共有し、編集と出力操作を許可します。認証後にキーをキーチェーンに保存し、次回起動時から自動接続します。"
+        let address = NSTextField(string: defaults.string(forKey: "remoteURL") ?? "wss://geobox-player-remote.vercel.app/api/relay")
         let key = NSSecureTextField()
         key.placeholderString = "プレイヤー用キー"
         let stack = NSStackView(views: [address, key])
@@ -83,8 +153,7 @@ final class RemoteLink: ObservableObject {
             error.runModal()
             return
         }
-        UserDefaults.standard.set(url.absoluteString, forKey: "remoteURL")
-        connect(store, url: url, key: key.stringValue)
+        register(store, url: url, key: key.stringValue)
     }
 
     func disconnect() {
@@ -95,18 +164,44 @@ final class RemoteLink: ObservableObject {
         status = "オフ"
     }
 
-    func connect(_ store: PlayerStore, url: URL, key: String) {
+    func register(_ store: PlayerStore, url: URL, key: String) {
+        setAutomatic(false)
+        connect(store, url: url, key: key, remember: true)
+    }
+
+    func connect(_ store: PlayerStore, url: URL, key: String, remember: Bool = false) {
         disconnect()
+        saveFailed = false
         connection = Task {
+            var needsSave = remember
             while !Task.isCancelled {
                 status = "接続中"
                 let ws = URLSession.shared.webSocketTask(with: url)
                 socket = ws
                 ws.resume()
-                do { try await run(ws, store: store, key: key) }
+                do {
+                    try await run(ws, store: store, key: key) {
+                        guard needsSave else { return }
+                        needsSave = false
+                        do {
+                            try await self.vault.save(RemoteCredentials(url: url, key: key))
+                            guard !Task.isCancelled else { return }
+                            self.defaults.set(url.absoluteString, forKey: "remoteURL")
+                            self.defaults.set(true, forKey: "remoteRegistered")
+                            self.registered = true
+                            self.setAutomatic(true)
+                        } catch { if !Task.isCancelled { self.saveFailed = true } }
+                    }
+                }
                 catch {
+                    let denied = ws.closeCode == .policyViolation
                     ws.cancel(with: .goingAway, reason: nil)
                     guard !Task.isCancelled else { return }
+                    if denied {
+                        pause()
+                        status = "認証失敗・接続設定を確認してください"
+                        return
+                    }
                     status = "接続失敗・再試行中"
                     try? await Task.sleep(for: .seconds(5))
                 }
@@ -126,7 +221,7 @@ final class RemoteLink: ObservableObject {
         let video, audio, result: String?
     }
 
-    private func run(_ ws: URLSessionWebSocketTask, store: PlayerStore, key: String) async throws {
+    private func run(_ ws: URLSessionWebSocketTask, store: PlayerStore, key: String, authenticated: () async -> Void) async throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .millisecondsSince1970
         let decoder = JSONDecoder()
@@ -150,6 +245,8 @@ final class RemoteLink: ObservableObject {
             guard case .string(let string) = message else { continue }
             last = .now
             if string == "idle" {
+                await authenticated()
+                try Task.checkCancellation()
                 if status != "接続済み・待機" { status = "接続済み・待機" }
                 revision = nil
                 tickets.removeAll()
@@ -161,7 +258,10 @@ final class RemoteLink: ObservableObject {
             tickets = tickets.filter { $0.value.duration(to: .now) < .seconds(5) }
             var result: String?
             switch request.action {
-            case "sync": revision = nil
+            case "sync":
+                await authenticated()
+                try Task.checkCancellation()
+                revision = nil
             case "tick": break
             case "week":
                 if let date = request.day, (0...7258118400).contains(date.timeIntervalSince1970) { day = date }
