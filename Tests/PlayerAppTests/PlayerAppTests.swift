@@ -12,23 +12,29 @@ final class PlayerAppTests: XCTestCase {
         let tracks = try XCTUnwrap(store.selectedPlaylist?.tracks)
         XCTAssertEqual(tracks.count, 2)
         store.selectTrack(tracks[0].id)
-        let gain = store.gainPercent(for: tracks[0].id)
-        gain.wrappedValue = 37.5
-        XCTAssertEqual(gain.wrappedValue, 37.5)
-        XCTAssertEqual(store.selectedTrack?.volume, 0.375)
+        let gain = store.gainDecibels(for: tracks[0].id)
+        XCTAssertEqual(gain.wrappedValue, 0)
+        gain.wrappedValue = -20
+        XCTAssertEqual(gain.wrappedValue, -20, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(store.selectedTrack).volume, 0.1, accuracy: 0.0001)
+        gain.wrappedValue = -100
+        XCTAssertEqual(store.selectedTrack?.volume, 0)
+        XCTAssertEqual(gain.wrappedValue, -100)
+        gain.wrappedValue = -6.0206
+        XCTAssertEqual(try XCTUnwrap(store.selectedTrack).volume, 0.5, accuracy: 0.0001)
         store.selectTrack(tracks[1].id)
-        gain.wrappedValue = 0
+        gain.wrappedValue = -30
         XCTAssertEqual(store.selectedTrack?.volume, 1)
         store.project.defaults.volumeMin = 0.1
         store.project.defaults.volumeMax = 0.9
-        let second = store.gainPercent(for: tracks[1].id)
-        second.wrappedValue = -1
-        XCTAssertEqual(second.wrappedValue, 10)
-        second.wrappedValue = 101
-        XCTAssertEqual(second.wrappedValue, 90)
+        let second = store.gainDecibels(for: tracks[1].id)
+        second.wrappedValue = -40
+        XCTAssertEqual(second.wrappedValue, -20, accuracy: 0.0001)
+        second.wrappedValue = 3
+        XCTAssertEqual(store.selectedTrack?.volume, 0.9)
         store.locked = true
-        second.wrappedValue = 50
-        XCTAssertEqual(second.wrappedValue, 90)
+        second.wrappedValue = -10
+        XCTAssertEqual(store.selectedTrack?.volume, 0.9)
     }
 
     @MainActor func testTrackInterruptionLoadingLockRestartAndContinuation() async throws {

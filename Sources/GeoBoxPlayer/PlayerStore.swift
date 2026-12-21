@@ -95,21 +95,29 @@ final class PlayerStore: ObservableObject {
             }
         })
     }
-    var gainRange: ClosedRange<Double> {
-        (project.defaults.volumeMin * 100)...(project.defaults.volumeMax * 100)
+    // Keep project files and remote commands in linear amplitude units.
+    static let muteDB = -100.0
+
+    static func decibels(_ volume: Double) -> Double {
+        volume > 0 ? max(muteDB, 20 * log10(volume)) : muteDB
     }
 
-    func gainPercent(for id: UUID) -> Binding<Double> {
+    var gainRange: ClosedRange<Double> {
+        Self.decibels(project.defaults.volumeMin)...Self.decibels(project.defaults.volumeMax)
+    }
+
+    func gainDecibels(for id: UUID) -> Binding<Double> {
         Binding(get: {
             guard let track = self.selectedTrack, track.id == id else { return 0 }
-            return track.volume * 100
-        }, set: { percent in
-            guard percent.isFinite, let track = self.selectedTrack, track.id == id, track.kind != .image,
+            return Self.decibels(track.volume)
+        }, set: { db in
+            guard db.isFinite, let track = self.selectedTrack, track.id == id, track.kind != .image,
                   let playlistID = self.selectedPlaylistID else { return }
             self.change { project in
                 guard let i = project.playlists.firstIndex(where: { $0.id == playlistID }),
                       let j = project.playlists[i].tracks.firstIndex(where: { $0.id == id }) else { return }
-                project.playlists[i].tracks[j].volume = min(project.defaults.volumeMax, max(project.defaults.volumeMin, percent / 100))
+                let volume = db <= Self.muteDB ? 0 : pow(10, min(0, db) / 20)
+                project.playlists[i].tracks[j].volume = min(project.defaults.volumeMax, max(project.defaults.volumeMin, volume))
             }
         })
     }

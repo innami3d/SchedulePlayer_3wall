@@ -282,16 +282,16 @@ struct TrackInspector: View {
             if track.kind == .image {
                 ImageDurationField(seconds: store.trackBinding(\.imageDuration, fallback: 20), maximum: store.project.defaults.imageMax)
             } else {
-                let gain = store.gainPercent(for: track.id)
+                let gain = store.gainDecibels(for: track.id)
                 HStack {
-                    Text("音声ゲイン")
+                    Text(track.volume == 0 ? "音声ゲイン（無音）" : "音声ゲイン")
                     Slider(value: gain, in: store.gainRange).controlHover()
                         .accessibilityLabel("音声ゲイン")
-                        .accessibilityValue("\(gain.wrappedValue.formatted())%")
+                        .accessibilityValue("\(gain.wrappedValue.formatted(.number.precision(.fractionLength(0...2)))) dB")
                     TextField("音声ゲイン", value: gain, format: .number.precision(.fractionLength(0...2)))
                         .multilineTextAlignment(.trailing).monospacedDigit()
                         .textFieldStyle(.roundedBorder).frame(width: 72).fieldHover()
-                    Text("%")
+                    Text("dB")
                 }.id(track.id)
             }
             Text(library.states[track.resolvedURL(relativeTo: store.directory)]?.title ?? "読み込み待ち")

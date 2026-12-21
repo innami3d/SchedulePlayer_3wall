@@ -330,6 +330,14 @@ function edits(ids) {
   return row(...[['複製','duplicate'],['コピー','copy'],['切り取り','cut'],['ペースト','paste']].map(
     ([text,cmd])=>action(text,cmd,ids)),action('削除','delete',ids,'danger',ids.track?'トラックを削除しますか？':'リストと関連する予定を削除しますか？'))
 }
+const muteDB = -100
+const decibels = volume => volume > 0 ? Math.max(muteDB, Number((20 * Math.log10(volume)).toFixed(2))) : muteDB
+function linearGain(db, {volumeMin, volumeMax}) {
+  if (db <= decibels(volumeMin)) return volumeMin
+  if (db >= decibels(volumeMax)) return volumeMax
+  return Math.max(volumeMin, Math.min(volumeMax, 10 ** (db / 20)))
+}
+
 function playlist(p) {
   const ids = {playlist:p.id}
   const name = input(p.name), mute = input(p.muted,'checkbox')
@@ -374,13 +382,13 @@ function playlist(p) {
     function inspect(scroll=true){
       selected=t.id
       for (const item of table.children) item.classList.toggle('active',item===tr)
-      const value = input(image ? t.imageDuration : Number((t.volume * 100).toFixed(10)), 'number')
+      const value = input(image ? t.imageDuration : decibels(t.volume), 'number')
       value.required = true
       let slider
       if (!image) {
         const {volumeMin, volumeMax} = state.project.defaults
-        value.min = volumeMin * 100
-        value.max = volumeMax * 100
+        value.min = decibels(volumeMin)
+        value.max = decibels(volumeMax)
         slider = input(value.value, 'range')
         Object.assign(slider, {min:value.min, max:value.max, step:'any', value:value.value})
         slider.oninput = () => { value.value = Number(slider.valueAsNumber.toFixed(2)) }
@@ -389,9 +397,12 @@ function playlist(p) {
       if (slider) slider.disabled=!writable()
       value.disabled=!writable()
       inspector.replaceChildren(title(t.path),
-        row(slider && field('音声ゲイン',slider),field(image?'画像表示時間（秒）':'ゲイン（%）',value),
+        row(slider && field(state.project.defaults.volumeMin === 0 ? '音声ゲイン（−100で無音）' : '音声ゲイン',slider),field(image?'画像表示時間（秒）':'ゲイン（dB）',value),
           button('反映',()=>{
-            if (value.reportValidity()) send('track',{...target,value:image ? value.valueAsNumber : value.valueAsNumber/100})
+            if (!value.reportValidity()) return
+            const number = value.valueAsNumber
+            const volume = image || number === decibels(t.volume) ? t.volume : linearGain(number, state.project.defaults)
+            send('track',{...target,value:image ? number : volume})
           },'primary')),
         row(index>0 && action('↑','move',{...target,before:p.tracks[index-1].id}),
           index<p.tracks.length-1 && action('↓','move',{...target,before:p.tracks[index+2]?.id}),
