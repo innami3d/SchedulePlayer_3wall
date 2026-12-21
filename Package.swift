@@ -7,7 +7,8 @@ let package = Package(
     products: [.executable(name: "GeoBoxPlayer", targets: ["GeoBoxPlayer"])],
     targets: [
         .target(name: "PlayerCore"),
-        .executableTarget(name: "GeoBoxPlayer", dependencies: ["PlayerCore"]),
+        .target(name: "AudioGain", linkerSettings: [.linkedFramework("MediaToolbox")]),
+        .executableTarget(name: "GeoBoxPlayer", dependencies: ["PlayerCore", "AudioGain"]),
         .testTarget(name: "PlayerCoreTests", dependencies: ["PlayerCore"]),
         .testTarget(name: "PlayerAppTests", dependencies: ["GeoBoxPlayer", "PlayerCore"])
     ],

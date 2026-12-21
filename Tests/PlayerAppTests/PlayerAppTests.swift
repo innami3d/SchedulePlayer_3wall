@@ -33,6 +33,13 @@ final class PlayerAppTests: XCTestCase {
         store.selectTrack(tracks[0].id)
         let gain = store.gainDecibels(for: tracks[0].id)
         XCTAssertEqual(gain.wrappedValue, 0)
+        for db in [-100.0, -60, -20, -6, 0, 6] {
+            XCTAssertEqual(PlayerStore.faderDecibels(PlayerStore.faderPosition(db)), db, accuracy: 0.0001)
+        }
+        gain.wrappedValue = 10
+        XCTAssertEqual(gain.wrappedValue, 6, accuracy: 0.001)
+        let saved = try PlayerProject.decode(store.project.encoded())
+        XCTAssertEqual(saved.playlists[0].tracks[0].volume, 1.995262, accuracy: 0.00001)
         gain.wrappedValue = -20
         XCTAssertEqual(gain.wrappedValue, -20, accuracy: 0.0001)
         XCTAssertEqual(try XCTUnwrap(store.selectedTrack).volume, 0.1, accuracy: 0.0001)
@@ -242,6 +249,28 @@ final class PlayerAppTests: XCTestCase {
         }
         XCTAssertNotNil(library.image(imageURL)); XCTAssertNotNil(library.prepared(imageURL))
         XCTAssertEqual(try XCTUnwrap(library.prepared(audioURL), library.states[audioURL]?.title ?? "No state").duration, 0.1, accuracy: 0.02)
+        // Render the actual player mix offline, without sending sound to a device.
+        let prepared = try XCTUnwrap(library.prepared(audioURL))
+        let asset = try XCTUnwrap(prepared.asset)
+        let item = AVPlayerItem(asset: asset)
+        let lane = LaneMedia()
+        XCTAssertTrue(lane.installGain(on: item, tracks: prepared.audioTracks, volume: 1))
+        lane.applyVolume(ProjectDefaults.maximumVolume, envelope: 0.5)
+        XCTAssertEqual(lane.player.volume, 0.5)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderAudioMixOutput(audioTracks: prepared.audioTracks, audioSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMIsFloatKey: true, AVLinearPCMBitDepthKey: 32,
+            AVNumberOfChannelsKey: 1, AVSampleRateKey: 48000
+        ])
+        output.audioMix = item.audioMix
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        let sample = try XCTUnwrap(output.copyNextSampleBuffer(), reader.error?.localizedDescription ?? "No audio")
+        let data = try XCTUnwrap(CMSampleBufferGetDataBuffer(sample))
+        let length = CMBlockBufferGetDataLength(data)
+        var samples = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
+        XCTAssertEqual(CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: length, destination: &samples), noErr)
+        XCTAssertEqual(try XCTUnwrap(samples.max()), 0.1995262, accuracy: 0.001)
         if case .failed = library.states[directory.appendingPathComponent("missing.wav")] {} else { XCTFail("Missing file must fail") }
     }
 }

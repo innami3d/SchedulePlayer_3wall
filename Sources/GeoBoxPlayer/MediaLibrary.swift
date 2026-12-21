@@ -35,6 +35,7 @@ final class MediaLibrary: ObservableObject {
         let hasAudio: Bool
         let codecs: String
         var format: VisualFormat? = nil
+        var audioTracks: [AVAssetTrack] = []
     }
     enum State {
         case loading, ready(Prepared), failed(String)
@@ -140,7 +141,7 @@ final class MediaLibrary: ObservableObject {
                         }
                         guard !Task.isCancelled else { return }
                         states[url] = .ready(Prepared(url: url, asset: asset, duration: duration, hasAudio: !audioTracks.isEmpty,
-                                                      codecs: Array(Set(codecs)).sorted().joined(separator: " / "), format: format))
+                                                      codecs: Array(Set(codecs)).sorted().joined(separator: " / "), format: format, audioTracks: audioTracks))
                     }
                     signatures[url] = signature
                 } catch {

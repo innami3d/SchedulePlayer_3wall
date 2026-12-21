@@ -342,6 +342,8 @@ function edits(ids) {
     ([text,cmd])=>action(text,cmd,ids)),action('削除','delete',ids,'danger',ids.track?'トラックを削除しますか？':'リストと関連する予定を削除しますか？'))
 }
 const muteDB = -100
+const faderPosition = db => db < -20 ? -20 + (db + 20) / 5 : db
+const faderDB = position => position < -20 ? -20 + (position + 20) * 5 : position
 const decibels = volume => volume > 0 ? Math.max(muteDB, Number((20 * Math.log10(volume)).toFixed(2))) : muteDB
 function linearGain(db, {volumeMin, volumeMax}) {
   if (db <= decibels(volumeMin)) return volumeMin
@@ -401,14 +403,28 @@ function playlist(p) {
         value.min = decibels(volumeMin)
         value.max = decibels(volumeMax)
         slider = input(value.value, 'range')
-        Object.assign(slider, {min:value.min, max:value.max, step:'any', value:value.value})
-        slider.oninput = () => { value.value = Number(slider.valueAsNumber.toFixed(2)) }
-        value.oninput = () => { if (value.validity.valid) slider.value = value.value }
+        Object.assign(slider, {min:faderPosition(Number(value.min)), max:faderPosition(Number(value.max)), step:'any'})
+        const sync = () => {
+          if (!value.validity.valid) return
+          slider.value = faderPosition(value.valueAsNumber)
+          slider.setAttribute('aria-valuetext',value.valueAsNumber===muteDB?'無音':value.value+' dB')
+        }
+        slider.oninput = () => {
+          const db = faderDB(slider.valueAsNumber)
+          value.value = Math.max(Number(value.min),Math.min(Number(value.max),Math.abs(db)<0.2?0:Number(db.toFixed(1))))
+          sync()
+        }
+        value.oninput = sync
+        sync()
       }
       if (slider) slider.disabled=!writable()
       value.disabled=!writable()
       inspector.replaceChildren(title(t.path),
         row(slider && field(state.project.defaults.volumeMin === 0 ? '音声ゲイン（−100で無音）' : '音声ゲイン',slider),field(image?'画像表示時間（秒）':'ゲイン（dB）',value),
+          slider && Number(value.min)<=0 && Number(value.max)>=0 && button('0 dB',()=>{
+            value.value=0
+            value.dispatchEvent(new Event('input',{bubbles:true}))
+          }),
           button('反映',()=>{
             if (!value.reportValidity()) return
             const number = value.valueAsNumber

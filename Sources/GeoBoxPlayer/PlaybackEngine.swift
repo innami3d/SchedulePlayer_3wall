@@ -1,10 +1,35 @@
 import AppKit
 import AVFoundation
 import PlayerCore
+import AudioGain
 
 @MainActor
 final class LaneMedia {
     let player = AVPlayer()
+    private var gainTaps: [MTAudioProcessingTap] = []
+
+    // AVPlayer.volume handles attenuation and fades. Only boost the PCM above unity.
+    func installGain(on item: AVPlayerItem, tracks: [AVAssetTrack], volume: Double) -> Bool {
+        guard !tracks.isEmpty else { return true }
+        let mix = AVMutableAudioMix()
+        var inputs: [AVAudioMixInputParameters] = []
+        for track in tracks {
+            guard let tap = GBCreateGainTap(Float(max(1, volume))) else { return false }
+            let input = AVMutableAudioMixInputParameters(track: track)
+            input.audioTapProcessor = tap
+            gainTaps.append(tap)
+            inputs.append(input)
+        }
+        mix.inputParameters = inputs
+        item.audioMix = mix
+        return true
+    }
+
+    func applyVolume(_ volume: Double, envelope: Double) {
+        for tap in gainTaps { GBSetGain(tap, Float(max(1, volume))) }
+        player.volume = Float(max(0, min(1, envelope)) * min(1, volume))
+    }
+
     var playlistID: UUID?
     var trackID: UUID?
     var index = 0
@@ -21,7 +46,7 @@ final class LaneMedia {
     var endObserver: NSObjectProtocol?
     init() { player.actionAtItemEnd = .pause; player.automaticallyWaitsToMinimizeStalling = true }
     func stop() {
-        player.pause(); player.replaceCurrentItem(with: nil)
+        player.pause(); player.replaceCurrentItem(with: nil); gainTaps.removeAll()
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }; endObserver = nil
         image = nil; playlistID = nil; trackID = nil; started = nil; ready = false; ended = false; fadingOut = false
         duration = 0; resumeOffset = 0; resumeDate = nil; seeking = false; envelope = Envelope()
@@ -359,8 +384,8 @@ final class PlaybackEngine: ObservableObject {
         let videoVolume = currentTrack(.video)?.volume ?? 0, audioVolume = currentTrack(.audio)?.volume ?? 0
         let permitted = suppressionReasons.isEmpty
         let videoAudioGate = project.calendarEntries == nil ? audioGate : videoGate
-        videoMedia.player.volume = Float(permitted ? max(0, min(1, videoAudioGate.envelope.value(at: now) * videoGain * videoVolume)) : 0)
-        audioMedia.player.volume = Float(audioGate.active ? max(0, min(1, audioGate.envelope.value(at: now) * audioGain * audioVolume)) : 0)
+        videoMedia.applyVolume(videoVolume, envelope: permitted ? videoAudioGate.envelope.value(at: now) * videoGain : 0)
+        audioMedia.applyVolume(audioVolume, envelope: audioGate.active ? audioGate.envelope.value(at: now) * audioGain : 0)
         output.surface?.update(player: videoMedia.player, image: videoMedia.image, opacity: videoOpacity,
                                color: NSColor(hex: videoFadeColorHex), visible: videoVisible)
         if now - lastDeviceCheck > 2 {
@@ -539,6 +564,9 @@ final class PlaybackEngine: ObservableObject {
         if track.kind == .image { media.image = store.library.image(url) }
         else if let asset = prepared.asset {
             let item = AVPlayerItem(asset: asset)
+            if !media.installGain(on: item, tracks: prepared.audioTracks, volume: track.volume) {
+                store.error = "ゲインの増幅を準備できませんでした：\(track.filename)"
+            }
             media.player.replaceCurrentItem(with: item); media.player.volume = 0
             media.endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak media] _ in
                 Task { @MainActor in if media?.player.currentItem === item { media?.ended = true } }

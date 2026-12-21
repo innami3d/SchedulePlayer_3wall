@@ -76,7 +76,8 @@ public struct ProjectDefaults: Codable, Equatable {
     public var fadeMax: Double = 60
     public var imageMax: Double = Self.maximumImageDuration
     public var volumeMin: Double = 0
-    public var volumeMax: Double = 1
+    public static let maximumVolume = pow(10.0, 6.0 / 20.0)
+    public var volumeMax: Double = Self.maximumVolume
     public init() {}
 }
 
@@ -175,6 +176,8 @@ public struct PlayerProject: Codable, Equatable {
             project.playlists[index].inheritPlaybackSettings(defaults: project.defaults, fadeColorHex: project.fadeColorHex)
         }
         if project.calendarEntries == nil { project.migrateDailySchedule() }
+        // The former full scale was unity. Preserve narrower custom limits.
+        if project.defaults.volumeMax == 1 { project.defaults.volumeMax = ProjectDefaults.maximumVolume }
         try project.validate()
         // Upgrade the former default so existing projects also support long images.
         if project.defaults.imageMax == 3600 {
@@ -217,7 +220,7 @@ public struct PlayerProject: Codable, Equatable {
               materialFPS.map(Self.materialRates.contains) ?? true,
               finite(refreshRate, 1...240), finite(defaults.fadeMax, 0...86_400),
               finite(defaults.imageMax, 0.1...ProjectDefaults.maximumImageDuration), finite(defaults.volumeMin, 0...1),
-              finite(defaults.volumeMax, defaults.volumeMin...1),
+              finite(defaults.volumeMax, defaults.volumeMin...ProjectDefaults.maximumVolume),
               finite(defaults.imageDuration, 0.1...defaults.imageMax),
               finite(defaults.volume, defaults.volumeMin...defaults.volumeMax),
               fadeColorHex.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil,
@@ -251,7 +254,7 @@ public struct PlayerProject: Codable, Equatable {
                 guard finite(f.fadeIn, 0...defaults.fadeMax), finite(f.fadeOut, 0...defaults.fadeMax) else { throw ProjectError.invalidValues }
             }
             for t in p.tracks {
-                guard !t.path.isEmpty, t.kind.accepts(p.lane), finite(t.volume, 0...1),
+                guard !t.path.isEmpty, t.kind.accepts(p.lane), finite(t.volume, 0...ProjectDefaults.maximumVolume),
                       finite(t.imageDuration, 0.1...defaults.imageMax) else { throw ProjectError.invalidValues }
             }
         }

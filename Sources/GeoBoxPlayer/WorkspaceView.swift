@@ -312,15 +312,29 @@ struct TrackInspector: View {
                 ImageDurationField(seconds: store.trackBinding(\.imageDuration, fallback: 20), maximum: store.project.defaults.imageMax)
             } else {
                 let gain = store.gainDecibels(for: track.id)
+                let range = store.gainRange
+                let lower = PlayerStore.faderPosition(range.lowerBound)
+                let upper = PlayerStore.faderPosition(range.upperBound)
+                let fader = Binding<Double>(get: { PlayerStore.faderPosition(gain.wrappedValue) }, set: {
+                    let db = PlayerStore.faderDecibels($0)
+                    gain.wrappedValue = abs(db) < 0.2 ? 0 : (db * 10).rounded() / 10
+                })
                 HStack {
-                    Text(track.volume == 0 ? "音声ゲイン（無音）" : "音声ゲイン")
-                    Slider(value: gain, in: store.gainRange).controlHover()
+                    Text("音声ゲイン")
+                    Text(track.volume == 0 ? "無音" : range.lowerBound == PlayerStore.muteDB ? "−∞" : range.lowerBound.formatted())
+                        .font(.caption).foregroundStyle(.secondary)
+                    Slider(value: fader, in: lower...max(upper, lower + 0.001)).controlHover()
+                        .disabled(lower == upper)
                         .accessibilityLabel("音声ゲイン")
                         .accessibilityValue("\(gain.wrappedValue.formatted(.number.precision(.fractionLength(0...2)))) dB")
+                    Text(range.upperBound.formatted(.number.sign(strategy: .always()).precision(.fractionLength(0...2))))
+                        .font(.caption).foregroundStyle(.secondary)
                     TextField("音声ゲイン", value: gain, format: .number.precision(.fractionLength(0...2)))
                         .multilineTextAlignment(.trailing).monospacedDigit()
                         .textFieldStyle(.roundedBorder).frame(width: 72).fieldHover()
                     Text("dB")
+                    Button("0 dB") { gain.wrappedValue = 0 }.disabled(!range.contains(0))
+                        .help("原音の音量に戻す")
                 }.id(track.id)
             }
             if let format = library.prepared(track.resolvedURL(relativeTo: store.directory))?.format {

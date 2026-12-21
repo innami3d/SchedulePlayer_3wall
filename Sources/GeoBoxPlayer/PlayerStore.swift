@@ -102,6 +102,15 @@ final class PlayerStore: ObservableObject {
         volume > 0 ? max(muteDB, 20 * log10(volume)) : muteDB
     }
 
+    // Compress the quiet end so the region near unity has finer control.
+    static func faderPosition(_ db: Double) -> Double {
+        db < -20 ? -20 + (db + 20) / 5 : db
+    }
+
+    static func faderDecibels(_ position: Double) -> Double {
+        position < -20 ? -20 + (position + 20) * 5 : position
+    }
+
     var gainRange: ClosedRange<Double> {
         Self.decibels(project.defaults.volumeMin)...Self.decibels(project.defaults.volumeMax)
     }
@@ -116,7 +125,7 @@ final class PlayerStore: ObservableObject {
             self.change { project in
                 guard let i = project.playlists.firstIndex(where: { $0.id == playlistID }),
                       let j = project.playlists[i].tracks.firstIndex(where: { $0.id == id }) else { return }
-                let volume = db <= Self.muteDB ? 0 : pow(10, min(0, db) / 20)
+                let volume = db <= Self.muteDB ? 0 : pow(10, min(6, db) / 20)
                 project.playlists[i].tracks[j].volume = min(project.defaults.volumeMax, max(project.defaults.volumeMin, volume))
             }
         })
