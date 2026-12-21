@@ -70,6 +70,30 @@ test('auth, offline discard, multiple operators, stale edit, viewer enforcement 
   assert.ok((await a.read()).offline)
 })
 
+test('only operators can unlock and the updated state reaches other clients',{timeout:5000},async t=>{
+  const {connect}=await fixture(t)
+  const operator=connect('web '+web)
+  assert.ok((await operator.read()).offline)
+  const mac=connect('player '+player)
+  assert.equal((await mac.read()).action,'sync')
+  assert.equal((await operator.read()).role,'operator')
+  mac.write({nonce:'one',snapshot:{revision:'r1',week:1,locked:true,supportsUnlock:true}})
+  const locked=await operator.read()
+  const viewer=connect('web '+viewerKey)
+  assert.equal((await viewer.read()).role,'viewer')
+  assert.equal((await operator.read()).connections,2)
+  const state=await viewer.read()
+  assert.equal(state.snapshot.locked,true)
+  operator.write({action:'unlock',revision:'r1',nonce:locked.nonce})
+  assert.equal((await mac.read()).action,'unlock')
+  mac.write({nonce:'two',snapshot:{revision:'r2',week:1,locked:false,supportsUnlock:true}})
+  assert.equal((await operator.read()).snapshot.locked,false)
+  const updated=await viewer.read()
+  assert.equal(updated.snapshot.locked,false)
+  viewer.write({action:'unlock',revision:'r2',nonce:updated.nonce})
+  assert.equal((await once(viewer,'close'))[0],1008)
+})
+
 test('production handler and remote worker share a single Mac',{timeout:5000},async t=>{
   process.env.PLAYER_KEY=player
   process.env.WEB_KEY=web

@@ -11,6 +11,7 @@ private struct RemoteSnapshot: Encodable {
     }
     let revision: UUID
     let locked, dirty, saved: Bool
+    let supportsUnlock = true
     let project: PlayerProject
     let displays, audio: [Device]
     let rates: [Double]

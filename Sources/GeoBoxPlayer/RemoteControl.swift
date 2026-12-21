@@ -31,7 +31,12 @@ extension PlayerStore {
 
     func applyRemote(_ c: RemoteCommand) throws {
         let invalid = ProjectError.invalidValues
-        guard !locked, remoteRevision == c.revision else { throw invalid }
+        guard remoteRevision == c.revision else { throw invalid }
+        if locked {
+            guard c.action == "unlock" else { throw invalid }
+            locked = false
+            return
+        }
         let p = project.playlist(c.playlist)
         let t = p?.tracks.first { $0.id == c.track }
         func select() throws {

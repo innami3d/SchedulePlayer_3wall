@@ -33,9 +33,17 @@ final class RemoteTests: XCTestCase {
         XCTAssertThrowsError(try store.applyRemote(create))
         try store.applyRemote(command(store, "lock"))
         XCTAssertThrowsError(try store.applyRemote(command(store, "undo")))
-        XCTAssertThrowsError(try store.applyRemote(command(store, "unlock")))
-        XCTAssertEqual(store.project.playlists.count, 1)
+        XCTAssertThrowsError(try store.applyRemote(command(store, "stop")))
+        let staleUnlock = try command(store, "unlock")
         store.locked = false
+        store.locked = true
+        XCTAssertThrowsError(try store.applyRemote(staleUnlock))
+        XCTAssertTrue(store.locked)
+        let project = store.project
+        try store.applyRemote(command(store, "unlock"))
+        XCTAssertFalse(store.locked)
+        XCTAssertEqual(store.project, project)
+        XCTAssertThrowsError(try store.applyRemote(command(store, "unlock")))
         try store.applyRemote(command(store, "undo"))
         XCTAssertTrue(store.project.playlists.isEmpty)
     }

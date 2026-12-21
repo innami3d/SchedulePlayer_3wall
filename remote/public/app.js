@@ -178,7 +178,7 @@ function connect() {
     if (warnings.textContent !== text) warnings.textContent = text
     warnings.hidden = !text
     $('console').hidden = false
-    $('link').textContent = state.locked ? 'ロック中 · 解除はMacで' : '● 接続済み'
+    $('link').textContent = state.locked ? 'ロック中' : '● 接続済み'
     for (const id of ['status','audio','video']) $(id).textContent = data[id] || '待機中'
   }
 }
@@ -224,6 +224,7 @@ function glyph(name) {
     schedule:'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 14h2m3 0h2M8 17h2',
     list:'M4 7h16M4 12h16M4 17h16',
     save:'M12 15V3m-4 8 4 4 4-4M4 14v6h16v-6',
+    unlock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0',
     lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3',
     undo:'M9 5 3 11l6 6M4 11h10q6 0 6 8',
     redo:'M15 5l6 6-6 6M20 11H10q-6 0-6 8'
@@ -268,11 +269,14 @@ function render() {
   save.title = saved ? '上書き保存' : '初回保存はMacで行ってください'
   $('project').textContent=p.name+(dirty?' · 未保存':'')
   $('rate').textContent='4K固定 · '+p.refreshRate+' Hz'
+  const lock = state.locked && state.supportsUnlock
+    ? action('ロック解除','unlock',{},'','全端末のロックを解除しますか？ 操作権限のある端末で手動再生・停止・編集が可能になります。')
+    : action(state.locked?'解除はMacで':'画面をロック','lock',{},'','全端末の手動再生・停止・編集をロックしますか？')
+  lock.disabled = viewer || conflict || (state.locked && !state.supportsUnlock)
   $('transport').replaceChildren(
     iconButton(action('取り消す','undo'),'undo',true),iconButton(action('やり直す','redo'),'redo',true),
-    save,iconButton(action(state.locked?'ロック中':'画面をロック','lock',{},'','解除にはMac本体が必要です。ロックしますか？'),'lock'),
+    save,iconButton(lock,state.locked && state.supportsUnlock?'unlock':'lock'),
     action('出力開始','start'),action('出力終了','stop',{},'danger','映像・音声の出力を終了しますか？'))
-  const lock=$('transport').children[3]
   lock.setAttribute('aria-label',lock.textContent)
   lock.title=lock.textContent
   lock.lastChild.replaceWith(node('span',lock.textContent))
