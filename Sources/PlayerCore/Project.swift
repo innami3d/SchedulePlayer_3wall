@@ -150,6 +150,10 @@ public struct PlayerProject: Codable, Equatable {
     public var audioDeviceName: String?
     public var audioDeviceUID: String?
     public var refreshRate: Double = 30
+    public static let materialResolutions = ["1280×720", "1920×1080", "2048×1080", "2560×1440", "3840×2160", "4096×2160", "7680×4320", "1080×1920", "2160×3840"]
+    public static let materialRates: [Double] = [23.976, 24, 25, 29.97, 30, 47.952, 48, 50, 59.94, 60, 100, 119.88, 120]
+    public var materialResolution: String?
+    public var materialFPS: Double?
     public var fadeColorHex = "#000000"
     public var video = OutputSchedule()
     public var audio = OutputSchedule()
@@ -209,7 +213,9 @@ public struct PlayerProject: Codable, Equatable {
     }
     public func validate() throws {
         func finite(_ value: Double, _ range: ClosedRange<Double>) -> Bool { value.isFinite && range.contains(value) }
-        guard finite(refreshRate, 1...240), finite(defaults.fadeMax, 0...86_400),
+        guard materialResolution.map(Self.materialResolutions.contains) ?? true,
+              materialFPS.map(Self.materialRates.contains) ?? true,
+              finite(refreshRate, 1...240), finite(defaults.fadeMax, 0...86_400),
               finite(defaults.imageMax, 0.1...ProjectDefaults.maximumImageDuration), finite(defaults.volumeMin, 0...1),
               finite(defaults.volumeMax, defaults.volumeMin...1),
               finite(defaults.imageDuration, 0.1...defaults.imageMax),

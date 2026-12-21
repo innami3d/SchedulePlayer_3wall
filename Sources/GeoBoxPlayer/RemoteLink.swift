@@ -14,6 +14,8 @@ private struct RemoteSnapshot: Encodable {
     let project: PlayerProject
     let displays, audio: [Device]
     let rates: [Double]
+    let materialRates = PlayerProject.materialRates
+    let materialResolutions = PlayerProject.materialResolutions
     var files: [String] = []
     let week: Date
     let events: [Event]
@@ -218,6 +220,7 @@ final class RemoteLink: ObservableObject {
         let nonce: UUID
         let snapshot: RemoteSnapshot?
         let status: String
+        let materialWarnings: [String]
         let video, audio, result: String?
     }
 
@@ -296,7 +299,8 @@ final class RemoteLink: ObservableObject {
                 try Task.checkCancellation()
             }
             let update = Update(nonce: nonce, snapshot: snapshot,
-                                status: store.engine.status, video: playing(.video), audio: playing(.audio), result: result)
+                                status: store.engine.status, materialWarnings: Array(store.library.warnings(for: store.project).prefix(20)),
+                                video: playing(.video), audio: playing(.audio), result: result)
             let bytes = try await Task.detached { try encoder.encode(update) }.value
             try await ws.send(.string(String(decoding: bytes, as: UTF8.self)))
         }

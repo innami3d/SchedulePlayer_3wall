@@ -5,6 +5,25 @@ import PlayerCore
 @testable import GeoBoxPlayer
 
 final class PlayerAppTests: XCTestCase {
+    @MainActor func testMaterialLimitsAndProjectCompatibility() throws {
+        var project = try PlayerProject.decode(PlayerProject().encoded())
+        let video = MediaLibrary.VisualFormat(resolution: "1920×1080", fps: 30_000.0 / 1001, isVideo: true)
+        XCTAssertNil(video.warning(for: project))
+        project.materialFPS = 29.97
+        project.materialResolution = "1920×1080"
+        XCTAssertNil(video.warning(for: project))
+        XCTAssertEqual(try PlayerProject.decode(project.encoded()), project)
+        project.materialFPS = 30
+        XCTAssertTrue(try XCTUnwrap(video.warning(for: project)).contains("29.97"))
+        let image = MediaLibrary.VisualFormat(resolution: "1920×1080", fps: nil, isVideo: false)
+        XCTAssertNil(image.warning(for: project))
+        project.materialResolution = "3840×2160"
+        XCTAssertTrue(try XCTUnwrap(image.warning(for: project)).contains("3840×2160"))
+        XCTAssertTrue(try XCTUnwrap(video.warning(for: project)).contains("30 fps"))
+        project.materialFPS = nil
+        XCTAssertFalse(try XCTUnwrap(video.warning(for: project)).contains("fps"))
+    }
+
     @MainActor func testGainIsScopedToTrackAndProjectLimits() throws {
         let store = PlayerStore(restoreLastProject: false)
         store.createPlaylist(.audio)
@@ -63,6 +82,9 @@ final class PlayerAppTests: XCTestCase {
             if engine.videoMedia.ready { break }
             try await Task.sleep(for: .milliseconds(20))
         }
+        let imageFormat = try XCTUnwrap(store.library.prepared(urls[1])?.format)
+        XCTAssertEqual(imageFormat.resolution, "16×16")
+        XCTAssertFalse(imageFormat.isVideo)
         XCTAssertEqual(engine.currentTrack(.video)?.id, playlist.tracks[1].id)
         XCTAssertTrue(engine.videoMedia.ready)
         XCTAssertEqual(engine.videoMedia.envelope.duration, 2)
@@ -297,7 +319,13 @@ extension PlayerAppTests {
             for _ in 0..<200 {
                 if library.prepared(url) != nil { break }; try await Task.sleep(for: .milliseconds(20))
             }
-            XCTAssertNotNil(library.prepared(url), library.states[url]?.title ?? "No state")
+            let format = try XCTUnwrap(library.prepared(url)?.format, library.states[url]?.title ?? "No state")
+            XCTAssertEqual(format.resolution, "64×64")
+            XCTAssertEqual(try XCTUnwrap(format.fps), 30, accuracy: 0.005)
+            project.materialFPS = 25
+            XCTAssertEqual(library.warnings(for: project).count, 1)
+            project.materialFPS = nil
+            XCTAssertTrue(library.warnings(for: project).isEmpty)
         }
     }
 }

@@ -12,6 +12,20 @@ final class RemoteTests: XCTestCase {
         return try decoder.decode(RemoteCommand.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
+    @MainActor func testRemoteMaterialLimits() throws {
+        let store = PlayerStore(restoreLastProject: false)
+        try store.applyRemote(command(store, "materialFPS", ["value": 59.94]))
+        try store.applyRemote(command(store, "materialResolution", ["device": "3840×2160"]))
+        XCTAssertEqual(store.project.materialFPS, 59.94)
+        XCTAssertEqual(store.project.materialResolution, "3840×2160")
+        XCTAssertThrowsError(try store.applyRemote(command(store, "materialFPS", ["value": -1])))
+        XCTAssertThrowsError(try store.applyRemote(command(store, "materialResolution", ["device": "invalid"])))
+        try store.applyRemote(command(store, "materialFPS", ["value": 0]))
+        try store.applyRemote(command(store, "materialResolution", ["device": ""]))
+        XCTAssertNil(store.project.materialFPS)
+        XCTAssertNil(store.project.materialResolution)
+    }
+
     @MainActor func testLockAndOutdatedRevision() async throws {
         let store = PlayerStore(restoreLastProject: false)
         let create = try command(store, "create", ["lane": "audio"])

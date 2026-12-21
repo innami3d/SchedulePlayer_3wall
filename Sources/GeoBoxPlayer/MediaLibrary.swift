@@ -1,15 +1,40 @@
 import AppKit
 import AVFoundation
+import ImageIO
 import PlayerCore
 
 @MainActor
 final class MediaLibrary: ObservableObject {
+    struct VisualFormat {
+        let resolution: String?
+        let fps: Double?
+        let isVideo: Bool
+
+        var description: String {
+            let size = resolution ?? "解像度不明"
+            return isVideo ? size + " · " + (fps.map { "\($0.formatted()) fps" } ?? "fps不明") : size
+        }
+
+        func warning(for project: PlayerProject) -> String? {
+            var issues: [String] = []
+            if let target = project.materialResolution, resolution != target {
+                issues.append("\(resolution ?? "解像度不明")（指定 \(target)）")
+            }
+            // Allow rounded NTSC rates while distinguishing 29.97 from 30.
+            if isVideo, let target = project.materialFPS, abs((fps ?? 0) - target) > 0.005 {
+                issues.append("\(fps?.formatted() ?? "不明") fps（指定 \(target.formatted()) fps）")
+            }
+            return issues.isEmpty ? nil : issues.joined(separator: " · ")
+        }
+    }
+
     struct Prepared {
         let url: URL
         let asset: AVURLAsset?
         let duration: Double
         let hasAudio: Bool
         let codecs: String
+        var format: VisualFormat? = nil
     }
     enum State {
         case loading, ready(Prepared), failed(String)
@@ -34,6 +59,24 @@ final class MediaLibrary: ObservableObject {
         return "素材 \(ready)/\(states.count) 準備完了" + (failed > 0 ? " · \(failed)件エラー" : "")
     }
     func prepared(_ url: URL) -> Prepared? { if case .ready(let media) = states[url] { return media }; return nil }
+    func warnings(for project: PlayerProject) -> [String] {
+        guard project.materialResolution != nil || project.materialFPS != nil else { return [] }
+        return states.compactMap { url, state -> String? in
+            guard case .ready(let media) = state, let issue = media.format?.warning(for: project) else { return nil }
+            return "\(url.lastPathComponent) · \(issue)"
+        }.sorted()
+    }
+
+    // NSImage may rasterize at the screen scale. Inspect the original pixels instead.
+    private static func imageResolution(_ url: URL) -> String? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = info[kCGImagePropertyPixelWidth] as? Int,
+              let height = info[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        let rotated = (5...8).contains(info[kCGImagePropertyOrientation] as? Int ?? 1)
+        return rotated ? "\(height)×\(width)" : "\(width)×\(height)"
+    }
+
     func image(_ url: URL) -> NSImage? {
         if let cached = images.object(forKey: url as NSURL) { return cached }
         guard let image = NSImage(contentsOf: url), image.isValid else { return nil }
@@ -64,7 +107,9 @@ final class MediaLibrary: ObservableObject {
                     states[url] = .loading; images.removeObject(forKey: url as NSURL)
                     if kind == .image {
                         guard image(url) != nil else { throw LibraryError.invalidImage }
-                        states[url] = .ready(Prepared(url: url, asset: nil, duration: 0, hasAudio: false, codecs: "画像"))
+                        let size = Self.imageResolution(url)
+                        let format = VisualFormat(resolution: size, fps: nil, isVideo: false)
+                        states[url] = .ready(Prepared(url: url, asset: nil, duration: 0, hasAudio: false, codecs: "画像", format: format))
                     } else {
                         let asset = AVURLAsset(url: url)
                         guard try await asset.load(.isPlayable) else { throw LibraryError.notPlayable }
@@ -73,6 +118,18 @@ final class MediaLibrary: ObservableObject {
                         let videoTracks = try await asset.loadTracks(withMediaType: .video)
                         guard duration.isFinite, duration > 0,
                               kind == .video ? !videoTracks.isEmpty : !audioTracks.isEmpty else { throw LibraryError.invalidFile }
+                        var format: VisualFormat?
+                        if kind == .video, let track = videoTracks.first {
+                            let size = try? await track.load(.naturalSize)
+                            let transform = (try? await track.load(.preferredTransform)) ?? .identity
+                            let rect = size.map { CGRect(origin: .zero, size: $0).applying(transform) }
+                            var resolution: String?
+                            if let rect, rect.width.isFinite, rect.height.isFinite, rect.width > 0, rect.height > 0 {
+                                resolution = String(format: "%.0f×%.0f", rect.width, rect.height)
+                            }
+                            let rate = Double((try? await track.load(.nominalFrameRate)) ?? 0)
+                            format = VisualFormat(resolution: resolution, fps: rate.isFinite && rate > 0 ? rate : nil, isVideo: true)
+                        }
                         var codecs: [String] = []
                         for track in videoTracks + audioTracks {
                             for description in try await track.load(.formatDescriptions) {
@@ -83,7 +140,7 @@ final class MediaLibrary: ObservableObject {
                         }
                         guard !Task.isCancelled else { return }
                         states[url] = .ready(Prepared(url: url, asset: asset, duration: duration, hasAudio: !audioTracks.isEmpty,
-                                                      codecs: Array(Set(codecs)).sorted().joined(separator: " / ")))
+                                                      codecs: Array(Set(codecs)).sorted().joined(separator: " / "), format: format))
                     }
                     signatures[url] = signature
                 } catch {

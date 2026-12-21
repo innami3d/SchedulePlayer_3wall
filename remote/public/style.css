@@ -177,3 +177,5 @@ dialog>.row,.inspector .row{gap:6px}
   #transport button span{display:none}
   #transport button:nth-child(4){color:var(--blue)}
 }
+
+#materialWarnings{color:var(--orange);white-space:pre-line;overflow:auto;overflow-wrap:anywhere;max-height:18vh;padding:6px 14px;font-size:13px}

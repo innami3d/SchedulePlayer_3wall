@@ -25,6 +25,7 @@ struct WorkspaceView: View {
                 .frame(minWidth: 650, maxWidth: .infinity, maxHeight: .infinity)
             }
             Divider()
+            FormatWarnings(library: library, project: store.project)
             outputPreview
             Divider()
             HStack {
@@ -230,6 +231,9 @@ struct PlaylistEditor: View {
                     HStack(spacing: 4) { Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary); Text("\(index + 1)").monospacedDigit() }.frame(width: 38)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(track.filename).lineLimit(1).truncationMode(.middle)
+                        if let issue = library.prepared(track.resolvedURL(relativeTo: store.directory))?.format?.warning(for: store.project) {
+                            Label(issue, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
+                        }
                         if engine.currentTrack(store.selectedPlaylist?.lane ?? .video)?.id == track.id { Text("再生中").font(.caption).foregroundStyle(.tint) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     Text(track.kind.title).foregroundStyle(.secondary).frame(width: 45)
@@ -268,6 +272,31 @@ struct PlaylistEditor: View {
     }
 }
 
+private struct FormatWarnings: View {
+    @ObservedObject var library: MediaLibrary
+    let project: PlayerProject
+    @State private var expanded = false
+
+    var body: some View {
+        let warnings = library.warnings(for: project)
+        if let first = warnings.first {
+            Button { expanded.toggle() } label: {
+                Label("素材の規格を確認（\(warnings.count)件）　\(first)", systemImage: "exclamationmark.triangle.fill")
+                    .lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(.plain).foregroundStyle(.orange).padding(.horizontal, 16).padding(.vertical, 6)
+                .popover(isPresented: $expanded) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("素材の規格を確認").font(.headline)
+                            ForEach(warnings.indices, id: \.self) { Text(warnings[$0]).textSelection(.enabled) }
+                        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(width: 520, height: 240)
+                }
+        }
+    }
+}
+
 struct TrackInspector: View {
     @ObservedObject var store: PlayerStore
     @ObservedObject var library: MediaLibrary
@@ -293,6 +322,9 @@ struct TrackInspector: View {
                         .textFieldStyle(.roundedBorder).frame(width: 72).fieldHover()
                     Text("dB")
                 }.id(track.id)
+            }
+            if let format = library.prepared(track.resolvedURL(relativeTo: store.directory))?.format {
+                Text(format.description).monospacedDigit()
             }
             Text(library.states[track.resolvedURL(relativeTo: store.directory)]?.title ?? "読み込み待ち")
                 .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)

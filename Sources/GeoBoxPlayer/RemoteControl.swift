@@ -69,6 +69,12 @@ extension PlayerStore {
         case "rate":
             guard let rate = c.value, selectedDisplay?.rates.contains(rate) == true else { throw invalid }
             change { $0.refreshRate = rate }
+        case "materialResolution":
+            guard let size = c.device else { throw invalid }
+            try checked { $0.materialResolution = size.isEmpty ? nil : size }
+        case "materialFPS":
+            guard let rate = c.value else { throw invalid }
+            try checked { $0.materialFPS = rate == 0 ? nil : rate }
         case "create":
             guard let lane = c.lane else { throw invalid }
             createPlaylist(lane)

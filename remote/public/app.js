@@ -172,6 +172,11 @@ function connect() {
       if (redraw && !conflict) render()
     }
     if (!state) return
+    const warnings = $('materialWarnings')
+    const messages = data.materialWarnings || []
+    const text = messages.length ? '⚠ 素材の規格を確認（最大20件表示）\n' + messages.join('\n') : ''
+    if (warnings.textContent !== text) warnings.textContent = text
+    warnings.hidden = !text
     $('console').hidden = false
     $('link').textContent = state.locked ? 'ロック中 · 解除はMacで' : '● 接続済み'
     for (const id of ['status','audio','video']) $(id).textContent = data[id] || '待機中'
@@ -313,7 +318,7 @@ function devices() {
     if (empty) values.unshift(['',empty])
     if (current != null && !values.some(([id])=>id===String(current))) values.push([current,'現在の設定（未接続・未対応）'])
     const el = select(values,current)
-    el.onchange = ()=> send(cmd,cmd==='rate'?{value:Number(el.value)}:{device:el.value})
+    el.onchange = ()=> send(cmd,(cmd==='rate'||cmd==='materialFPS')?{value:Number(el.value)}:{device:el.value})
     return field(text,el)
   }
   panel.append(row(heading('プロジェクト','出力設定'),action('出力機器を再取得','refresh')),
@@ -323,6 +328,12 @@ function devices() {
         rates.length?picker('送出リフレッシュレート','rate',rates.map(id=>({id,name:id+' Hz'})),p.refreshRate):
           node('p','4K対応の映像出力先を選択してください。')),
     node('p','出力先を設定すると4K信号へ切り替えます。再生のない時間は黒画面を送出します。'),
+    ...(state.materialRates ? [
+      title('素材の規格を固定'),
+      box(picker('解像度','materialResolution',state.materialResolutions.map(id=>({id,name:id})),p.materialResolution,'指定なし'),
+          picker('フレームレート','materialFPS',state.materialRates.map(id=>({id,name:id+' fps'})),p.materialFPS,'指定なし')),
+      node('p','指定と異なる素材に警告を表示します。静止画は解像度のみ確認し、再生は止めません。')
+    ] : []),
     title('音声出力'),box(picker('音声出力先','audio',audio,p.audioDeviceUID,'システムのデフォルト')),
     node('p','変更はMacに反映されます。初回保存とプロジェクトの読み込みはMacで行います。'))
 }

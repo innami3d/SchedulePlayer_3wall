@@ -49,6 +49,18 @@ struct ProjectSettingsView: View {
                     Text("出力先を設定すると4K信号へ切り替え、解除またはアプリ終了時に元の画面設定へ戻します。再生のない時間は黒画面を送出します。素材のfpsは変更しません。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                Section("素材の規格を固定") {
+                    Picker("解像度", selection: binding(\.materialResolution)) {
+                        Text("指定なし").tag(nil as String?)
+                        ForEach(PlayerProject.materialResolutions, id: \.self) { Text($0).tag(Optional($0)) }
+                    }.fieldHover()
+                    Picker("フレームレート", selection: binding(\.materialFPS)) {
+                        Text("指定なし").tag(nil as Double?)
+                        ForEach(PlayerProject.materialRates, id: \.self) { Text("\($0.formatted()) fps").tag(Optional($0)) }
+                    }.fieldHover()
+                    Text("指定と異なる素材に警告を表示します。静止画は解像度のみ確認します。素材の変換や再生の停止は行いません。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("音声出力") {
                     Picker("音声出力先", selection: Binding(get: { store.project.audioDeviceUID }, set: store.selectAudioDevice)) {
                         Text("システムのデフォルト").tag(nil as String?)
