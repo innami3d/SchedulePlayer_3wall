@@ -9,7 +9,7 @@ export function relay(playerKey, webKey, { staticFiles = true, viewerKey, upstre
   if (viewerKey && (viewerKey.length<32 || [playerKey,webKey].includes(viewerKey)))
     throw Error('VIEW_KEY must be independent and at least 32 characters')
   const files = new Map()
-  if (staticFiles) for (const [path, mime] of [['index.html','text/html'],['app.js','text/javascript'],['style.css','text/css']]) {
+  if (staticFiles) for (const [path, mime] of [['index.html','text/html'],['app.js','text/javascript'],['style.css','text/css'],['icon.png','image/png']]) {
     files.set('/'+path, [mime, readFileSync(new URL('./public/'+path, import.meta.url))])
   }
   // Signed, role-specific cookies work across workers without storing the shared key in JS.
@@ -61,7 +61,7 @@ export function relay(playerKey, webKey, { staticFiles = true, viewerKey, upstre
     const file = files.get(req.url === '/' ? '/index.html' : req.url)
     if (!file) return res.writeHead(404).end()
     res.writeHead(200, {
-      'Content-Type': file[0]+'; charset=utf-8', 'Cache-Control':'no-store',
+      'Content-Type': file[0].startsWith('text/') ? file[0]+'; charset=utf-8' : file[0], 'Cache-Control':'no-store',
       'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'",
       'X-Content-Type-Options':'nosniff'
     }).end(file[1])

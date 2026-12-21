@@ -3,12 +3,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GeoBox Player | Web操作</title>
+<link rel="icon" href="/icon.png">
 <link rel="stylesheet" href="/style.css">
-<header><strong><i>▶</i> GeoBox Player</strong><span id="peers"></span><span id="link">未接続</span><button hidden id="leave">切断</button><button hidden id="logout">ログアウト</button></header>
+<header><img src="/icon.png" width="36" height="36" alt="">
+<div class="brand"><strong>GEOBOX PLAYER</strong><div id="project">Web操作</div></div>
+<div id="transport" class="row"></div><span id="link">未接続</span><button hidden id="leave">切断</button><button hidden id="logout">ログアウト</button></header>
 <main>
 <form id="login" hidden>
-<small>GEOBOX　/　REMOTE</small>
-<h1>プレイヤーに接続</h1>
+<img src="/icon.png" width="88" height="88" alt="">
+<h1>GeoBox Player に接続</h1>
 <label>操作用または閲覧専用キー<input id="key" required type="password" minlength="32" autocomplete="off"></label>
 <label class="row"><input id="remember" type="checkbox" checked>このブラウザで自動接続</label>
 <p>共有端末ではチェックを外してください。ログアウトするとこのブラウザの登録を解除します。</p>
@@ -18,12 +21,14 @@
 <div id="result" role="status"></div>
 <div id="conflict" hidden>ほかの操作で内容が更新されました。入力中の内容は送信していません。 <button id="reload">入力を破棄して最新版を表示</button></div>
 <div id="console" hidden>
-<section><div id="transport" class="row"></div>
-<p id="status"></p>
-<div class="meters"><article><small>VIDEO　映像</small><div id="video"></div></article><article><small>AUDIO　音声</small><div id="audio"></div></article></div>
-</section>
 <div class="workspace"><aside id="nav"></aside><section id="panel"></section></div>
+<footer>
+<div class="meters"><div><strong>送出状態</strong><div id="rate"></div></div>
+<article><small>映像</small><div id="video"></div></article><article><small>音声</small><div id="audio"></div></article></div>
+<div class="bottom"><span id="status"></span><span id="peers"></span></div>
+</footer>
 </div>
 </main>
+<dialog id="sheet"></dialog>
 <script type="module" src="/app.js"></script>
 </html>
