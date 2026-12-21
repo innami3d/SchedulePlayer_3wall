@@ -36,7 +36,12 @@ CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache" swift test --disable-sandbox 
 open "dist/GeoBox Player.app"
 ```
 
-生成先は`dist/GeoBox Player.app`です。ローカル実行用のアドホック署名を行います。
+通常操作とWeb操作（初回認証後の自動接続を含む）は同じアプリで利用できます。ビルド時にローカル実行用のアドホック署名を検証し、次の2点を更新します。
+
+- `dist/GeoBox Player.app` を起動します。
+- 別のMacへコピーするときは `dist/GeoBox Player.zip` を展開します。
+
+ブラウザ画面と中継サーバーの配備手順は [Web操作の設定](docs/WEB_REMOTE.md) を参照してください。
 
 1. プロジェクト設定で映像出力先と送出リフレッシュレート、音声出力先を選びます。
 2. 左側の作成ボタンで映像・音声プレイリストを作成します。

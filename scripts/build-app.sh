@@ -45,9 +45,13 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 codesign --force --sign - --identifier jp.namipi.GeoBoxPlayer "$APP_DIR"
+codesign --verify --deep --strict "$APP_DIR"
 touch "$APP_DIR"
+ZIP_PATH="$PROJECT_ROOT/dist/GeoBox Player.zip"
+ditto -c -k --norsrc --keepParent "$APP_DIR" "$ZIP_PATH"
+unzip -tq "$ZIP_PATH"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 if [[ -x "$LSREGISTER" ]]; then
     "$LSREGISTER" -f "$APP_DIR"
 fi
-printf 'Built: %s\n' "$APP_DIR"
+printf 'Built: %s\n' "$APP_DIR" "$ZIP_PATH"
