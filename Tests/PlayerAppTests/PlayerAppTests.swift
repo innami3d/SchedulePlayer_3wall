@@ -5,6 +5,32 @@ import PlayerCore
 @testable import GeoBoxPlayer
 
 final class PlayerAppTests: XCTestCase {
+    @MainActor func testGainIsScopedToTrackAndProjectLimits() throws {
+        let store = PlayerStore(restoreLastProject: false)
+        store.createPlaylist(.audio)
+        store.addFiles(["a.wav", "b.wav"].map { URL(fileURLWithPath: $0) })
+        let tracks = try XCTUnwrap(store.selectedPlaylist?.tracks)
+        XCTAssertEqual(tracks.count, 2)
+        store.selectTrack(tracks[0].id)
+        let gain = store.gainPercent(for: tracks[0].id)
+        gain.wrappedValue = 37.5
+        XCTAssertEqual(gain.wrappedValue, 37.5)
+        XCTAssertEqual(store.selectedTrack?.volume, 0.375)
+        store.selectTrack(tracks[1].id)
+        gain.wrappedValue = 0
+        XCTAssertEqual(store.selectedTrack?.volume, 1)
+        store.project.defaults.volumeMin = 0.1
+        store.project.defaults.volumeMax = 0.9
+        let second = store.gainPercent(for: tracks[1].id)
+        second.wrappedValue = -1
+        XCTAssertEqual(second.wrappedValue, 10)
+        second.wrappedValue = 101
+        XCTAssertEqual(second.wrappedValue, 90)
+        store.locked = true
+        second.wrappedValue = 50
+        XCTAssertEqual(second.wrappedValue, 90)
+    }
+
     @MainActor func testTrackInterruptionLoadingLockRestartAndContinuation() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

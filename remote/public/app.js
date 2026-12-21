@@ -270,10 +270,24 @@ function playlist(p) {
   p.tracks.forEach((t,index)=>{
     const target = {...ids,track:t.id}
     const image = t.kind==='image'
-    const value = input(image?t.imageDuration:t.volume,'number')
+    const value = input(image ? t.imageDuration : Number((t.volume * 100).toFixed(10)), 'number')
+    value.required = true
+    let slider
+    if (!image) {
+      const {volumeMin, volumeMax} = state.project.defaults
+      value.min = volumeMin * 100
+      value.max = volumeMax * 100
+      slider = input(value.value, 'range')
+      Object.assign(slider, {min:value.min, max:value.max, step:'any', value:value.value})
+      slider.oninput = () => { value.value = Number(slider.valueAsNumber.toFixed(2)) }
+      value.oninput = () => { if (value.validity.valid) slider.value = value.value }
+    }
     const details = node('details')
-    details.append(node('summary','編集'),grid(field(image?'画像表示時間（秒）':'音量（0〜1）',value),
-      button('反映',()=>send('track',{...target,value:value.valueAsNumber}))),edits(target))
+    details.append(node('summary','編集'),grid(slider && field('音声ゲイン',slider),
+      field(image?'画像表示時間（秒）':'ゲイン（%）',value),
+      button('反映',()=>{
+        if (value.reportValidity()) send('track',{...target,value:image ? value.valueAsNumber : value.valueAsNumber / 100})
+      })),edits(target))
     if (state.files.length) details.append(button('選択素材に差し替え',()=>send('replace',{...target,file:file.value})))
     panel.append(group('block',row(action('▶ 再生','play',target),node('b',(index+1)+'　'+t.path),
       index>0 && action('↑','move',{...target,before:p.tracks[index-1].id}),

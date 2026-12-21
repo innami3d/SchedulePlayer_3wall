@@ -95,6 +95,25 @@ final class PlayerStore: ObservableObject {
             }
         })
     }
+    var gainRange: ClosedRange<Double> {
+        (project.defaults.volumeMin * 100)...(project.defaults.volumeMax * 100)
+    }
+
+    func gainPercent(for id: UUID) -> Binding<Double> {
+        Binding(get: {
+            guard let track = self.selectedTrack, track.id == id else { return 0 }
+            return track.volume * 100
+        }, set: { percent in
+            guard percent.isFinite, let track = self.selectedTrack, track.id == id, track.kind != .image,
+                  let playlistID = self.selectedPlaylistID else { return }
+            self.change { project in
+                guard let i = project.playlists.firstIndex(where: { $0.id == playlistID }),
+                      let j = project.playlists[i].tracks.firstIndex(where: { $0.id == id }) else { return }
+                project.playlists[i].tracks[j].volume = min(project.defaults.volumeMax, max(project.defaults.volumeMin, percent / 100))
+            }
+        })
+    }
+
     func trackBinding<T>(_ keyPath: WritableKeyPath<MediaTrack, T>, fallback: T) -> Binding<T> {
         Binding(get: { self.selectedTrack?[keyPath: keyPath] ?? fallback }, set: { value in
             guard let p = self.selectedPlaylistID, let t = self.selectedTrackID else { return }

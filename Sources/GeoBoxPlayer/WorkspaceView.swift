@@ -279,22 +279,25 @@ struct TrackInspector: View {
             LabeledContent("ファイルパス") {
                 TextField("パス", text: store.trackBinding(\.path, fallback: "")).textFieldStyle(.roundedBorder).fieldHover()
             }
-            HStack(spacing: 24) {
-                VStack(alignment: .leading) {
-                    Text(track.kind == .image ? "音声ボリューム · 対象外" : "音声ボリューム · \(Int(track.volume * 100))%")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Slider(value: store.trackBinding(\.volume, fallback: 1), in: volumeRange).controlHover()
-                        .disabled(track.kind == .image)
-                }
-                if track.kind == .image {
-                    ImageDurationField(seconds: store.trackBinding(\.imageDuration, fallback: 20), maximum: store.project.defaults.imageMax)
-                }
+            if track.kind == .image {
+                ImageDurationField(seconds: store.trackBinding(\.imageDuration, fallback: 20), maximum: store.project.defaults.imageMax)
+            } else {
+                let gain = store.gainPercent(for: track.id)
+                HStack {
+                    Text("音声ゲイン")
+                    Slider(value: gain, in: store.gainRange).controlHover()
+                        .accessibilityLabel("音声ゲイン")
+                        .accessibilityValue("\(gain.wrappedValue.formatted())%")
+                    TextField("音声ゲイン", value: gain, format: .number.precision(.fractionLength(0...2)))
+                        .multilineTextAlignment(.trailing).monospacedDigit()
+                        .textFieldStyle(.roundedBorder).frame(width: 72).fieldHover()
+                    Text("%")
+                }.id(track.id)
             }
             Text(library.states[track.resolvedURL(relativeTo: store.directory)]?.title ?? "読み込み待ち")
                 .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
         }.disabled(store.locked)
     }
-    private var volumeRange: ClosedRange<Double> { min(store.project.defaults.volumeMin, store.project.defaults.volumeMax)...max(store.project.defaults.volumeMin, store.project.defaults.volumeMax) }
 }
 
 struct ItemEditMenu: View {
