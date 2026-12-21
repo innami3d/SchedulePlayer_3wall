@@ -61,19 +61,63 @@ function offline(message) {
   $('link').textContent = message
   $('result').textContent = ''
 }
-let retry, retryCount = 0, sessionKey
+let retry, retryCount = 0, sessionKey, generation = 0
+const tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('geobox-login') : null
+function leave(message='未接続',remembered=false) {
+  generation++
+  clearTimeout(retry)
+  sessionKey = null
+  retryCount = 0
+  const old = socket
+  socket = null
+  old?.close()
+  offline(message)
+  $('login').hidden = false
+  $('leave').hidden = true
+  $('logout').hidden = !remembered
+  $('key').value = ''
+  panel.replaceChildren()
+  $('transport').replaceChildren()
+  $('nav').replaceChildren()
+  for (const id of ['video','audio','status']) $(id).textContent=''
+}
+if (tabs) tabs.onmessage = () => leave('ログイン情報が変更されました')
+async function sessionRequest(key,logout=false) {
+  const headers = {'X-GeoBox-Session':'1'}
+  if (key) headers.Authorization = 'Bearer '+key
+  if (logout) headers['X-GeoBox-Logout']='1'
+  return fetch('/api/relay',{method:'POST',headers,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)})
+}
+async function login(key='',remember=true) {
+  const attempt = ++generation
+  $('login').hidden = true
+  $('logout').hidden = true
+  offline('接続情報を確認中…')
+  try {
+    const response = await sessionRequest(remember?key:'',!remember)
+    if (attempt!==generation) return
+    if (response.status===200) return leave()
+    if (response.status===401) return leave('認証に失敗しました')
+    if (response.status!==204) throw Error()
+    if (key) tabs?.postMessage('changed')
+    sessionKey = remember ? 'session' : 'web '+key
+    $('leave').hidden = false
+    $('logout').hidden = !remember
+    connect()
+  } catch {
+    if (attempt===generation) leave('通信を確認して再読み込みしてください',true)
+  }
+}
 $('login').onsubmit = event => {
   event.preventDefault()
-  sessionKey = $('key').value
+  const key = $('key').value.trim()
   $('key').value = ''
-  $('login').hidden = true
-  $('logout').hidden = false
-  connect()
+  if (key) login(key,$('remember').checked)
 }
 function connect() {
   offline(retryCount ? '再接続中…' : '接続中…')
   const ws = socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/relay')
-  ws.onopen = () => ws.send('web '+sessionKey)
+  ws.onopen = () => { if (socket===ws) ws.send(sessionKey) }
   ws.onclose = e => {
     if (socket!==ws) return
     clearTimeout(retry)
@@ -82,11 +126,7 @@ function connect() {
       retry = setTimeout(connect, Math.min(15000, 1000 * ++retryCount))
       return
     }
-    sessionKey = null
-    retryCount = 0
-    offline(e.code === 4009 ? '他の端末が操作中です' : e.code === 1008 ? '認証に失敗しました' : '未接続')
-    $('login').hidden = false
-    $('logout').hidden = true
+    leave(e.code===1008 ? '認証に失敗しました。キーとCookie設定を確認してください' : '未接続',sessionKey==='session')
   }
   ws.onmessage = e => {
     if (socket!==ws) return
@@ -127,14 +167,18 @@ function connect() {
     for (const id of ['status','audio','video']) $(id).textContent = data[id] || '待機中'
   }
 }
-$('logout').onclick = () => {
-  clearTimeout(retry)
-  sessionKey = null
-  retryCount = 0
-  socket?.close()
-  offline('未接続')
-  $('login').hidden = false
-  $('logout').hidden = true
+$('leave').onclick = () => leave('切断しました',sessionKey==='session')
+$('logout').onclick = async () => {
+  leave('ログアウト中…')
+  $('login').hidden = true
+  tabs?.postMessage('logout')
+  try {
+    const response = await sessionRequest('',true)
+    if (response.status!==204) throw Error()
+    leave('ログアウトしました')
+  } catch {
+    leave('登録の解除に失敗しました。再度ログアウトしてください',true)
+  }
 }
 setInterval(()=>{
   if (state && Date.now()-received > 5000) {
@@ -297,3 +341,5 @@ function schedule() {
         node('span',repeats[event.entry.repetition]+' · IN '+event.entry.fades.fadeIn+'秒 / OUT '+event.entry.fades.fadeOut+'秒'),button('編集',()=>edit(event)))))
   }
 }
+
+login()

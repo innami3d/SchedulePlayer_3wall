@@ -12,7 +12,51 @@ export function relay(playerKey, webKey, { staticFiles = true, viewerKey, upstre
   if (staticFiles) for (const [path, mime] of [['index.html','text/html'],['app.js','text/javascript'],['style.css','text/css']]) {
     files.set('/'+path, [mime, readFileSync(new URL('./public/'+path, import.meta.url))])
   }
+  // Signed, role-specific cookies work across workers without storing the shared key in JS.
+  const lifetime = 180 * 86400
+  const roles = [['operator',webKey],['viewer',viewerKey]]
+  function local(req) {
+    return /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '')
+  }
+  function sameOrigin(req) {
+    return req.headers.origin === 'https://'+req.headers.host ||
+      (local(req) && req.headers.origin === 'http://'+req.headers.host)
+  }
+  function cookieName(req) {
+    return local(req) ? 'geobox_local' : '__Host-geobox'
+  }
+  function sign(role,key,payload) {
+    return createHmac('sha256',key).update('geobox-session-v1:'+role+':'+payload).digest('hex')
+  }
+  function session(req) {
+    const prefix = cookieName(req)+'='
+    const value = (req.headers.cookie || '').split(/;\s*/).find(s=>s.startsWith(prefix))?.slice(prefix.length)
+    if (!value) return
+    const [role,expiry,id,mac,...extra] = value.split('.')
+    const key = roles.find(([name])=>role===name)?.[1]
+    if (!key || !mac || extra.length || !(Number(expiry)>Date.now())) return
+    if (matches(Buffer.from(mac),sign(role,key,expiry+'.'+id))) return role
+  }
+  function handleSession(req,res) {
+    res.setHeader('Cache-Control','private, no-store')
+    if (!sameOrigin(req) || req.method!=='POST' || req.headers['x-geobox-session']!=='1')
+      return res.writeHead(403).end()
+    const auth = req.headers.authorization
+    const role = auth ? roles.find(([,key])=>key && matches(Buffer.from(auth),'Bearer '+key))?.[0] : session(req)
+    const logout = req.headers['x-geobox-logout']==='1'
+    let value = ''
+    if (!logout && role) {
+      const payload = (Date.now()+lifetime*1000)+'.'+randomUUID()
+      value = role+'.'+payload+'.'+sign(role,roles.find(([name])=>name===role)[1],payload)
+    }
+    if (logout || value || req.headers.cookie?.includes(cookieName(req)+'=')) {
+      res.setHeader('Set-Cookie',cookieName(req)+'='+value+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+
+        (value?lifetime:0)+(local(req)?'':'; Secure'))
+    }
+    res.writeHead(logout || role ? 204 : auth ? 401 : 200).end()
+  }
   const http = createServer((req,res) => {
+    if (req.url?.split('?')[0]==='/api/relay' && req.method==='POST') return handleSession(req,res)
     if (req.url === '/favicon.ico') return res.writeHead(204).end()
     const file = files.get(req.url === '/' ? '/index.html' : req.url)
     if (!file) return res.writeHead(404).end()
@@ -162,8 +206,9 @@ export function relay(playerKey, webKey, { staticFiles = true, viewerKey, upstre
           return
         }
         ws.forwarded = bytes.toString().startsWith('bridge ')
-        if (!ws.forwarded && !['http://'+req.headers.host,'https://'+req.headers.host].includes(req.headers.origin)) return ws.close(1008)
-        for (const [role,key] of [['operator',webKey],['viewer',viewerKey]]) {
+        if (!ws.forwarded && !sameOrigin(req)) return ws.close(1008)
+        if (matches(bytes,'session')) ws.role = session(req)
+        for (const [role,key] of roles) {
           if (key && matches(bytes,ws.forwarded?'bridge '+signature(role):'web '+key)) ws.role=role
         }
         if (!ws.role) return ws.close(1008)

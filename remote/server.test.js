@@ -101,3 +101,31 @@ test('production handler and remote worker share a single Mac',{timeout:5000},as
   assert.equal(packet.status,'paused')
   assert.equal(packet.snapshot,undefined)
 })
+
+test('remembered browser can resume without retaining an operator or viewer key', {timeout:5000}, async t=>{
+  const {url}=await fixture(t)
+  const endpoint=url.replace('ws:','http:')
+  const origin=new URL(endpoint).origin
+  const auth=(headers={})=>fetch(endpoint,{method:'POST',headers:{origin,'x-geobox-session':'1',...headers}})
+  assert.equal((await auth()).status,200)
+  assert.equal((await auth({authorization:'Bearer bad'})).status,401)
+  assert.equal((await auth({origin:'https://wrong.example'})).status,403)
+  for (const [key,role] of [[web,'operator'],[viewerKey,'viewer']]) {
+    const response=await auth({authorization:'Bearer '+key})
+    assert.equal(response.status,204)
+    const set=response.headers.get('set-cookie')
+    assert.match(set,/HttpOnly; SameSite=Strict; Max-Age=15552000/)
+    assert.equal(set.includes(key),false)
+    const cookie=set.split(';')[0]
+    assert.equal((await auth({cookie})).status,204)
+    const ws=new WebSocket(url,{origin,headers:{cookie}})
+    await once(ws,'open')
+    ws.send('session')
+    assert.equal(JSON.parse((await once(ws,'message'))[0]).offline,true)
+    ws.terminate()
+    const altered=cookie.replace(role,role==='operator'?'viewer':'operator')
+    assert.equal((await auth({cookie:altered})).status,200)
+    const logout=await auth({cookie,'x-geobox-logout':'1'})
+    assert.match(logout.headers.get('set-cookie'),/Max-Age=0/)
+  }
+})
