@@ -1,12 +1,16 @@
 # Schedule Player Dev
 
-Mac Studio向けの開発版です。通常の映像再生は従来の1系統出力です。3画面はテストパターンに対応しています。
+Mac Studio向けの開発版です。単画面の4K送出と、Metalを使った3画面の映像送出に対応しています。実機投影は検証待ちです。
 プロジェクト → 映像／音声プレイリスト → トラックの構成で管理します。
 
 - 開発環境：Xcode 16以降／Swift 6以降
 - 対応OS：macOS 14以降
 - 仕様：[REQUIREMENTS.md](REQUIREMENTS.md)
 - [Mac Studio 3画面出力の開発計画](docs/MULTI_OUTPUT_PLAN.md)（開発中）
+
+## Mac Studioでの3画面送出
+
+[操作手順・現場チェックリスト](docs/WALL_GUIDE.md) を参照してください。「再生」→「映像マッピング…」で外部画面がなくても3面のプレビューを開けます。
 
 ## 3画面の出力テスト
 

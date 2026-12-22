@@ -339,6 +339,36 @@ extension PlayerAppTests {
             input.markAsFinished(); await writer.finishWriting()
             XCTAssertEqual(writer.status, .completed, writer.error?.localizedDescription ?? "")
             let asset = AVURLAsset(url: url)
+            let renderer = WallRenderer()
+            let gpu = try XCTUnwrap(renderer.gpu)
+            let lane = LaneMedia()
+            lane.player.replaceCurrentItem(with: AVPlayerItem(asset:asset))
+            renderer.updateSource(lane, gpu:gpu)
+            lane.player.play()
+            for _ in 0..<150 {
+                try await Task.sleep(for:.milliseconds(10))
+                renderer.updateSource(lane,gpu:gpu)
+                if renderer.source != nil { break }
+            }
+            let texture = try XCTUnwrap(renderer.source, "No video texture for \(ext)")
+            XCTAssertEqual(texture.width,64)
+            let command = try XCTUnwrap(gpu.queue.makeCommandBuffer())
+            let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:64,height:32,mipmapped:false)
+            desc.usage = .renderTarget
+            let targets = try Panel.thirds().map { panel in
+                let target = try XCTUnwrap(gpu.device.makeTexture(descriptor:desc))
+                gpu.encode(command,into:target,input:texture,panel:panel,fade:SIMD4(0,0,0,1),pattern:false,frame:0)
+                return target
+            }
+            command.commit(); await command.completed()
+            for target in targets {
+                var pixel = [UInt8](repeating:0,count:4)
+                target.getBytes(&pixel,bytesPerRow:4,from:MTLRegionMake2D(32,16,1,1),mipmapLevel:0)
+                XCTAssertTrue(pixel.prefix(3).allSatisfy { $0 > 220 })
+            }
+            lane.stop()
+            renderer.updateSource(lane,gpu:gpu)
+            XCTAssertNil(renderer.source)
             let generator = AVAssetImageGenerator(asset: asset)
             let decoded = try await generator.image(at: .zero)
             XCTAssertEqual(decoded.image.width, 64)

@@ -183,7 +183,7 @@ final class WallRenderer: ObservableObject {
     private var tap: AVPlayerItemVideoOutput?
     private weak var image: NSImage?
     private var videoTexture: CVMetalTexture?
-    private var source: MTLTexture?
+    private(set) var source: MTLTexture?
     private var windows: [NSWindow] = []
     private var previews = NSHashTable<MTKView>.weakObjects()
     var active: Bool { !windows.isEmpty }
@@ -227,7 +227,7 @@ final class WallRenderer: ObservableObject {
     func hold() { multi = true }
     func single() { close(); expected = nil; multi = false; message = "" }
 
-    private func updateSource(_ media: LaneMedia, gpu: WallGPU) {
+    func updateSource(_ media: LaneMedia, gpu: WallGPU) {
         let current = media.player.currentItem
         if current !== item || media.image !== image || (current == nil && media.image == nil && source != nil) {
             if let item, let tap { item.remove(tap) }
