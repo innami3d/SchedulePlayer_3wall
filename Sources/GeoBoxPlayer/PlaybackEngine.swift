@@ -75,7 +75,8 @@ final class PlaybackEngine: ObservableObject {
     private var appliedDisplay: UInt32?
     private var appliedRate: Double?
     private var shuttingDown = false
-    private weak var controlWindow: NSWindow?
+    let displayTest = DisplayTest()
+    private(set) weak var controlWindow: NSWindow?
     private var controlWindowClosed = false
     var hasVideoOutput: Bool { output.displayID != nil }
     func attachControlWindow(_ window: NSWindow) {
@@ -89,6 +90,7 @@ final class PlaybackEngine: ObservableObject {
         return controlWindow.isVisible && !controlWindow.isMiniaturized
     }
     func controlWindowDidClose() {
+        displayTest.stop()
         controlWindowClosed = true; shuttingDown = true
         timer?.invalidate(); timer = nil
         stopImmediately(releaseOutput: true)
@@ -241,6 +243,7 @@ final class PlaybackEngine: ObservableObject {
         videoOpacity = 0; endActivity(); objectWillChange.send()
     }
     private func openVideo() throws {
+        if displayTest.running { displayTest.stop("映像再生の開始によりテストを停止しました。") }
         guard let store else { return }
         guard let id = store.selectedDisplay?.id else {
             output.close(); store.devices.restoreModes(); appliedDisplay = nil; appliedRate = nil

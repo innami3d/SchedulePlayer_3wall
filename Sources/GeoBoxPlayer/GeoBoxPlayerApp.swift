@@ -4,11 +4,18 @@ import AppKit
 @main
 struct GeoBoxPlayerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var showTest = false
     @StateObject private var store = PlayerStore()
     @StateObject private var remote = RemoteLink()
     var body: some Scene {
         Window("Schedule Player Dev", id: "workspace") {
             WorkspaceView(store: store, engine: store.engine, library: store.library, remote: remote)
+                .sheet(isPresented: $showTest) {
+                    DisplayTestSheet(test: store.engine.displayTest, engine: store.engine)
+                }
+                .onChange(of: store.locked) { _, locked in
+                    if locked && showTest { store.engine.displayTest.stop(); showTest = false }
+                }
                 .frame(minWidth: 1000, minHeight: 700)
                 .onAppear { delegate.store = store; delegate.remote = remote; remote.startOnce(store) }
                 .background(ControlWindowReader { window in delegate.attachControlWindow(window, store: store) }.allowsHitTesting(false))
@@ -36,6 +43,8 @@ struct GeoBoxPlayerApp: App {
                 Text(remote.status)
             }
             CommandMenu("再生") {
+                Button("3画面の出力テスト…") { showTest = true }.disabled(store.locked || showTest)
+                Divider()
                 Button("出力開始") { store.engine.startProject() }.disabled(store.locked)
                 Button("出力終了") { store.engine.endProject() }.disabled(store.locked)
                 Divider()
