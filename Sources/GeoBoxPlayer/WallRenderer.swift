@@ -6,6 +6,17 @@ import MetalKit
 import SwiftUI
 
 struct Panel: Codable, Equatable {
+    var left: CGFloat = 0
+    var right: CGFloat = 0
+    var curve: CGFloat = 1
+    var gamma: CGFloat = 2.2
+    static func panorama(_ overlap: CGFloat) -> [Panel] {
+        let width = 1/(3 - 2*overlap)
+        return (0..<3).map { i in
+            Panel(left: i == 0 ? 0 : overlap, right: i == 2 ? 0 : overlap,
+                  crop: CGRect(x: CGFloat(i)*width*(1-overlap), y: 0, width: width, height: 1))
+        }
+    }
     var crop: CGRect
     var output = CGRect(x: 0, y: 0, width: 1, height: 1)
     static func validCrop(_ r: CGRect) -> Bool {
@@ -82,6 +93,12 @@ final class WallGPU {
         float4 p = points[2*i], q = points[2*i+1];
         return { float4(2*p.x-1, 1-2*p.y, 0, 1)*q.z, p.zw, q.xy };
     }
+    float edge(float distance, float width, float power) {
+        if (width <= 0) return 1;
+        float t = saturate(distance/width);
+        float x = pow(t,power);
+        return x/(x + pow(1-t,power));
+    }
     fragment float4 shade(V v [[stage_in]], texture2d<float> src [[texture(0)]], constant float4 *a [[buffer(0)]]) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
         float3 rgb = mix(a[0].rgb, src.sample(s,v.uv).rgb, a[0].w);
@@ -98,12 +115,15 @@ final class WallGPU {
                 rgb = float3(k<3 && (bits[n] & (1<<b)) ? 1.0 : 0.0);
             }
         }
+        if (a[1].z > 0) rgb = float3(a[1].z);
+        float weight = edge(v.local.x, a[2].x, a[2].z) * edge(1-v.local.x, a[2].y, a[2].z);
+        rgb *= pow(weight, 1/a[2].w);
         return float4(rgb,1);
     }
     """
 
     func encode(_ buffer: MTLCommandBuffer, into texture: MTLTexture, input: MTLTexture?,
-                panel: Panel, fade: SIMD4<Float>, pattern: Bool, frame: Int) {
+                panel: Panel, fade: SIMD4<Float>, pattern: Bool, frame: Int, level: Float = 0) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = texture
         pass.colorAttachments[0].loadAction = .clear
@@ -113,7 +133,8 @@ final class WallGPU {
         encoder.setRenderPipelineState(pipeline)
         let vertices = panel.vertices
         encoder.setVertexBytes(vertices, length: vertices.count * 16, index: 0)
-        let args = [fade, SIMD4<Float>(pattern ? 1 : 0, Float(frame % 1000000), 0, 0)]
+        let args = [fade, SIMD4<Float>(pattern ? 1 : 0, Float(frame % 1000000), level, 0),
+                    SIMD4(Float(panel.left), Float(panel.right), Float(panel.curve), Float(panel.gamma))]
         encoder.setFragmentBytes(args, length: args.count * 16, index: 0)
         encoder.setFragmentTexture(input ?? blank, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count/2)
@@ -124,6 +145,7 @@ final class WallGPU {
 @MainActor
 final class WallRenderer: ObservableObject {
     @Published var panels = Panel.thirds()
+    @Published var level: Float = 0
     @Published var pattern = false
     @Published var message = ""
     @Published private(set) var multi = false
@@ -170,7 +192,7 @@ final class WallRenderer: ObservableObject {
     func close() {
         windows.forEach { $0.close() }
         windows.removeAll()
-        pattern = false
+        level = 0; pattern = false
     }
 
     func single() { close(); multi = false; message = "" }
@@ -211,7 +233,7 @@ final class WallRenderer: ObservableObject {
         var drawables: [CAMetalDrawable] = []
         for view in views {
             guard let drawable = (view.layer as? CAMetalLayer)?.nextDrawable() else { continue }
-            gpu.encode(buffer, into: drawable.texture, input: source, panel: panels[(view as? WallView)?.index ?? 0], fade: fade, pattern: pattern, frame: frame)
+            gpu.encode(buffer, into: drawable.texture, input: source, panel: panels[(view as? WallView)?.index ?? 0], fade: fade, pattern: pattern, frame: frame, level: level)
             drawables.append(drawable)
         }
         drawables.forEach { buffer.present($0) }

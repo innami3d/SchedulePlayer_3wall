@@ -14,6 +14,7 @@ struct WallSettings: View {
     @ObservedObject var test: DisplayTest
     @State private var selection = 0
     @State private var tab = 0
+    @State private var overlap: CGFloat = 0.1
     @State private var solo = false
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -21,7 +22,8 @@ struct WallSettings: View {
                 Text("MULTI OUTPUT").font(.headline)
                 Spacer()
                 Toggle("選択面のみ", isOn: $solo)
-                Toggle("移動グリッド", isOn: $renderer.pattern)
+                Toggle("移動グリッド", isOn: $renderer.pattern).disabled(renderer.level > 0)
+                if renderer.level > 0 { Button("単色解除") { renderer.level = 0 } }
                 Text("Frame \(renderer.frame)").monospacedDigit()
             }
             HStack(spacing: 2) {
@@ -59,9 +61,36 @@ struct WallSettings: View {
             Picker("調整", selection: $tab) {
                 Text("入出力").tag(0)
                 Text("四隅").tag(1)
+                Text("ブレンド").tag(2)
             }.pickerStyle(.segmented)
             ScrollView {
                 if tab == 0 { MappingEditor(panel: $renderer.panels[selection], selection: selection) }
+                if tab == 2 {
+                    HStack(alignment:.top,spacing:24) {
+                        VStack {
+                            Adjust("左幅", $renderer.panels[selection].left, 0...0.5)
+                            Adjust("右幅", $renderer.panels[selection].right, 0...0.5)
+                            Adjust("カーブ", $renderer.panels[selection].curve, 0.25...5)
+                            Adjust("ガンマ", $renderer.panels[selection].gamma, 1...4)
+                            Picker("確認用", selection:$renderer.level) {
+                                Text("通常").tag(Float(0)); Text("白").tag(Float(1))
+                                Text("グレー").tag(Float(0.5)); Text("暗部").tag(Float(0.05))
+                            }.pickerStyle(.segmented)
+                        }
+                        VStack {
+                            Adjust("重なり率", $overlap, 0...0.5)
+                            Button("横長素材の入力範囲と左右幅を3面に設定") {
+                                let next = Panel.panorama(overlap)
+                                for i in 0..<3 {
+                                    renderer.panels[i].crop = next[i].crop
+                                    renderer.panels[i].left = next[i].left
+                                    renderer.panels[i].right = next[i].right
+                                }
+                            }
+                            Text("0.1 で各画面幅の10%を共有。既存の切り出し範囲を置き換えます。").foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 if tab == 1 { CornerEditor(panel: $renderer.panels[selection]).id(selection) }
             }
         }
@@ -71,7 +100,7 @@ struct WallSettings: View {
             if !renderer.active { test.refresh(store.engine.controlWindow) }
             if renderer.gpu == nil { renderer.message = "Metalを初期化できません" }
         }
-        .onDisappear { renderer.pattern = false }
+        .onDisappear { renderer.pattern = false; renderer.level = 0 }
     }
 }
 

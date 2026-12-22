@@ -51,3 +51,30 @@ extension WallTests {
         XCTAssertFalse(Panel.convex(p.corners))
     }
 }
+
+extension WallTests {
+    func testBlendEnergy() throws {
+        let panels = Panel.panorama(0.25)
+        XCTAssertEqual(panels[0].crop.maxX-panels[1].crop.minX,panels[0].crop.width/4,accuracy:0.00001)
+        XCTAssertEqual(panels[2].crop.maxX,1,accuracy:0.00001)
+        let a = try pixels(panels[0]), b = try pixels(panels[1])
+        for i in 0..<16 {
+            let l = pow(Double(a[(48+i)*4])/255,2.2)
+            let r = pow(Double(b[i*4])/255,2.2)
+            XCTAssertEqual(l+r,1,accuracy:0.012)
+        }
+    }
+
+    func pixels(_ panel: Panel) throws -> [UInt8] {
+        let gpu = try XCTUnwrap(WallGPU())
+        let buffer = try XCTUnwrap(gpu.queue.makeCommandBuffer())
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:64,height:32,mipmapped:false)
+        desc.usage = .renderTarget
+        let t = try XCTUnwrap(gpu.device.makeTexture(descriptor:desc))
+        gpu.encode(buffer, into:t, input:nil, panel:panel, fade:.zero, pattern:false, frame:0, level:1)
+        buffer.commit(); buffer.waitUntilCompleted()
+        var bytes = [UInt8](repeating:0,count:256)
+        t.getBytes(&bytes,bytesPerRow:256,from:MTLRegionMake2D(0,16,64,1),mipmapLevel:0)
+        return bytes
+    }
+}
