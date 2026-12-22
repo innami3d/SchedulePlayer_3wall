@@ -94,3 +94,23 @@ extension WallTests {
         XCTAssertFalse(Panel.validMesh(p.mesh))
     }
 }
+
+extension WallTests {
+    func testProfileRoundTripAndMatching() throws {
+        let screens = ["a","b","c"].map { WallProfile.Screen(uuid:$0,width:1920,height:1080) }
+        var profile = WallProfile(panels:Panel.panorama(0.2),screens:screens)
+        profile.panels[1].mesh[4].x = 0.55
+        let data = try JSONEncoder().encode(profile)
+        XCTAssertEqual(try JSONDecoder().decode(WallProfile.self,from:data).validated(),profile)
+        var map: [UInt32:WallProfile.Screen] = [9:screens[1],3:screens[2],2:screens[0]]
+        XCTAssertEqual(profile.route(map)?.assignments[.center],9)
+        map[7] = screens[1]
+        XCTAssertNil(profile.route(map))
+        map[7] = nil; map[3]?.height = 720
+        XCTAssertNil(profile.route(map))
+        profile.panels[0].mesh = []
+        XCTAssertThrowsError(try profile.validated())
+        profile.panels = []
+        XCTAssertThrowsError(try profile.validated())
+    }
+}

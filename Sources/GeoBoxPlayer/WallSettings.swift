@@ -64,9 +64,27 @@ struct WallSettings: View {
                 Text("ブレンド").tag(2)
                 Text("メッシュ").tag(3)
                 Text("色・マスク").tag(4)
+                Text("会場設定").tag(5)
             }.pickerStyle(.segmented)
             ScrollView {
                 if tab == 0 { MappingEditor(panel: $renderer.panels[selection], selection: selection) }
+                if tab == 5 {
+                    VStack(alignment:.leading,spacing:14) {
+                        HStack {
+                            Button("設定を保存…") { store.engine.saveProfile() }
+                            Button("設定を開く…") { store.engine.loadProfile() }.disabled(renderer.active || test.running)
+                        }
+                        Text("出力先がすべて未選択の場合は補正のみ保存します。読み込みは3画面送出を閉じてから行ってください。")
+                        HStack {
+                            Button("現在の3画面設定で自動起動") { store.engine.rememberMapping() }.disabled(!renderer.active)
+                            Button("自動起動を解除") {
+                                UserDefaults.standard.removeObject(forKey:PlaybackEngine.mappingKey)
+                                renderer.message = "次回は単画面設定で起動します"
+                            }
+                        }
+                        Text("自動起動は登録時の設定を復元します。設定変更後は再登録してください。")
+                    }
+                }
                 if tab == 3 { MeshEditor(panel:$renderer.panels[selection]).id(selection) }
                 if tab == 4 { ColorEditor(panel:$renderer.panels[selection]) }
                 if tab == 2 {
@@ -101,7 +119,7 @@ struct WallSettings: View {
         .padding(20).frame(minWidth: 850, minHeight: 620)
         .disabled(store.locked)
         .onAppear {
-            if !renderer.active { test.refresh(store.engine.controlWindow) }
+            if !renderer.active && !test.running && test.route.assignments.isEmpty { test.refresh(store.engine.controlWindow) }
             if renderer.gpu == nil { renderer.message = "Metalを初期化できません" }
         }
         .onDisappear { renderer.pattern = false; renderer.level = 0 }

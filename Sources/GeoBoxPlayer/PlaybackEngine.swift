@@ -75,6 +75,7 @@ final class PlaybackEngine: ObservableObject {
     private var appliedDisplay: UInt32?
     private var appliedRate: Double?
     private var shuttingDown = false
+    private var wasPlaying = false
     let walls = WallRenderer()
     func routeWalls() {
         guard store?.locked == false, !displayTest.running else { return }
@@ -155,6 +156,13 @@ final class PlaybackEngine: ObservableObject {
     func startClock() {
         guard !controlWindowClosed, timer == nil else { return }
         lastScheduleDate = Date()
+        if UserDefaults.standard.data(forKey: Self.mappingKey) != nil {
+            walls.hold()
+            Task { @MainActor [weak self] in
+                guard let self, !self.controlWindowClosed else { return }
+                self.restoreMapping()
+            }
+        }
         store?.rememberDeviceIdentities()
         if store?.fileURL != nil { recoveryLanes = Set(MediaLane.allCases) }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
@@ -406,6 +414,11 @@ final class PlaybackEngine: ObservableObject {
         audioMedia.applyVolume(audioVolume, envelope: audioGate.active ? audioGate.envelope.value(at: now) * audioGain : 0)
         output.surface?.update(player: videoMedia.player, image: videoMedia.image, opacity: videoOpacity,
                                color: NSColor(hex: videoFadeColorHex), visible: videoVisible)
+        if store.locked || videoGate.active && !wasPlaying {
+            if walls.pattern { walls.pattern = false }
+            if walls.level != 0 { walls.level = 0 }
+        }
+        wasPlaying = videoGate.active
         walls.render(self)
         if now - lastDeviceCheck > 2 {
             lastDeviceCheck = now; store.devices.refresh()

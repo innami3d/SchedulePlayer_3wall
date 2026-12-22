@@ -219,6 +219,7 @@ final class WallRenderer: ObservableObject {
         level = 0; pattern = false
     }
 
+    func hold() { multi = true }
     func single() { close(); multi = false; message = "" }
 
     private func updateSource(_ media: LaneMedia, gpu: WallGPU) {
