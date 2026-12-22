@@ -32,8 +32,22 @@ extension WallTests {
         p.output = CGRect(x: -0.1, y: 0.2, width: 0.8, height: 0.5)
         XCTAssertEqual(p.vertices[0].x, -0.1, accuracy: 0.00001)
         XCTAssertEqual(p.vertices[0].z, 1/3.0, accuracy: 0.00001)
-        XCTAssertEqual(p.vertices[4].y, 0.7, accuracy: 0.00001)
+        XCTAssertEqual(p.vertices[8].y, 0.7, accuracy: 0.00001)
         p.crop.origin.x = 0.9
         XCTAssertFalse(Panel.validCrop(p.crop))
+    }
+}
+
+extension WallTests {
+    func testProjectiveQuad() {
+        var p = Panel.thirds()[0]
+        p.corners[0].x = 0.25
+        p.corners[1].x = 0.75
+        XCTAssertTrue(Panel.convex(p.corners))
+        let mid = p.project(CGPoint(x:0.5,y:0.5)).0
+        XCTAssertEqual(mid.x, 0.5, accuracy: 0.00001)
+        XCTAssertEqual(mid.y, 1/3.0, accuracy: 0.00001)
+        p.corners[1].x = 0
+        XCTAssertFalse(Panel.convex(p.corners))
     }
 }

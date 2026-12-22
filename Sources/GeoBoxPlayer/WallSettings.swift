@@ -13,6 +13,7 @@ struct WallSettings: View {
     @ObservedObject var renderer: WallRenderer
     @ObservedObject var test: DisplayTest
     @State private var selection = 0
+    @State private var tab = 0
     @State private var solo = false
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -55,8 +56,13 @@ struct WallSettings: View {
             Picker("調整対象", selection: $selection) {
                 ForEach(Wall.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
             }.pickerStyle(.segmented)
+            Picker("調整", selection: $tab) {
+                Text("入出力").tag(0)
+                Text("四隅").tag(1)
+            }.pickerStyle(.segmented)
             ScrollView {
-                MappingEditor(panel: $renderer.panels[selection], selection: selection)
+                if tab == 0 { MappingEditor(panel: $renderer.panels[selection], selection: selection) }
+                if tab == 1 { CornerEditor(panel: $renderer.panels[selection]).id(selection) }
             }
         }
         .padding(20).frame(minWidth: 850, minHeight: 620)
@@ -114,6 +120,83 @@ struct MappingEditor: View {
                     Adjust("Y", $panel.output.origin.y, -1...1)
                     Button("画面全体") { panel.output = CGRect(x: 0,y: 0,width: 1,height: 1) }
                 }.padding(6)
+            }
+        }
+    }
+}
+
+struct CornerEditor: View {
+    @Binding var panel: Panel
+    @State private var point = 0
+    @State private var history: [[CGPoint]] = []
+    @State private var dragging = false
+    @State private var width = 1920
+    @State private var height = 1080
+    @FocusState private var focused: Bool
+
+    func move(_ p: CGPoint, remember: Bool = true) {
+        guard (-1...2).contains(p.x), (-1...2).contains(p.y) else { return }
+        var next = panel.corners
+        next[point] = p
+        guard Panel.convex(next) else { return }
+        if remember { history.append(panel.corners) }
+        panel.corners = next
+    }
+
+    var body: some View {
+        HStack(spacing: 18) {
+            GeometryReader { geo in
+                let w = geo.size.width, h = geo.size.height
+                ZStack(alignment: .topLeading) {
+                    Color.black
+                    Path { path in
+                        for i in [0,1,3,2,0] {
+                            let p = panel.corners[i]
+                            let v = CGPoint(x: p.x*w, y:p.y*h)
+                            if path.isEmpty { path.move(to:v) } else { path.addLine(to:v) }
+                        }
+                    }.stroke(Color.white)
+                    ForEach(0..<4, id: \.self) { i in
+                        Circle().fill(point == i ? .orange : .cyan).frame(width:18,height:18)
+                            .position(x: panel.corners[i].x*w, y: panel.corners[i].y*h)
+                            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("corner"))
+                                .onChanged { event in
+                                    point = i; focused = true
+                                    if !dragging { history.append(panel.corners); dragging = true }
+                                    move(CGPoint(x:event.location.x/w,y:event.location.y/h), remember:false)
+                                }.onEnded { _ in dragging = false })
+                    }
+                }.coordinateSpace(name:"corner")
+            }.frame(width:320,height:180).padding(14)
+            .focusable().focused($focused)
+            .onMoveCommand { direction in
+                var p = panel.corners[point]
+                let dx = 1 / (CGFloat(max(1,width))*panel.output.width)
+                let dy = 1 / (CGFloat(max(1,height))*panel.output.height)
+                switch direction {
+                case .left: p.x -= dx
+                case .right: p.x += dx
+                case .up: p.y -= dy
+                case .down: p.y += dy
+                default: return
+                }
+                move(p)
+            }
+            VStack {
+                Picker("頂点", selection:$point) {
+                    Text("左上").tag(0); Text("右上").tag(1); Text("左下").tag(2); Text("右下").tag(3)
+                }.pickerStyle(.segmented)
+                Adjust("X", Binding(get:{ panel.corners[point].x },set:{ move(CGPoint(x:$0,y:panel.corners[point].y)) }), -1...2)
+                Adjust("Y", Binding(get:{ panel.corners[point].y },set:{ move(CGPoint(x:panel.corners[point].x,y:$0)) }), -1...2)
+                HStack {
+                    Text("矢印キーの基準解像度")
+                    TextField("幅",value:$width,format:.number)
+                    TextField("高さ",value:$height,format:.number)
+                }
+                HStack {
+                    Button("取り消す") { if let c = history.popLast() { panel.corners = c } }.disabled(history.isEmpty)
+                    Button("リセット") { history.append(panel.corners); panel.corners = Panel.square }
+                }
             }
         }
     }

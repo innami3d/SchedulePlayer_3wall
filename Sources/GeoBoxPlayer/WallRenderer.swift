@@ -14,10 +14,39 @@ struct Panel: Codable, Equatable {
     static func thirds() -> [Panel] {
         (0..<3).map { Panel(crop: CGRect(x: CGFloat($0)/3, y: 0, width: 1.0/3, height: 1)) }
     }
+    static let square = [CGPoint.zero, CGPoint(x:1,y:0), CGPoint(x:0,y:1), CGPoint(x:1,y:1)]
+    var corners = Panel.square
+
+    static func convex(_ c: [CGPoint]) -> Bool {
+        guard c.count == 4 else { return false }
+        let cycle = [c[0], c[1], c[3], c[2], c[0], c[1]]
+        return (0..<4).allSatisfy { i in
+            let a = cycle[i], b = cycle[i+1], d = cycle[i+2]
+            return (b.x-a.x)*(d.y-b.y) - (b.y-a.y)*(d.x-b.x) > 0.0001
+        }
+    }
+
+    // Homogeneous clip coordinates keep the texture continuous across triangles.
+    func project(_ uv: CGPoint) -> (CGPoint, CGFloat) {
+        let a = corners[0], b = corners[1], c = corners[2], d = corners[3]
+        let u = CGPoint(x:b.x-d.x, y:b.y-d.y), v = CGPoint(x:c.x-d.x, y:c.y-d.y)
+        let r = CGPoint(x:a.x-b.x-c.x+d.x, y:a.y-b.y-c.y+d.y)
+        let det = u.x*v.y - u.y*v.x
+        let g = (r.x*v.y-r.y*v.x)/det, h = (u.x*r.y-u.y*r.x)/det
+        let w = 1 + g*uv.x + h*uv.y
+        func axis(_ p: CGFloat, _ q: CGFloat, _ t: CGFloat) -> CGFloat {
+            (p + ((1+g)*q-p)*uv.x + ((1+h)*t-p)*uv.y)/w
+        }
+        return (CGPoint(x:axis(a.x,b.x,c.x), y:axis(a.y,b.y,c.y)), w)
+    }
+
     var vertices: [SIMD4<Float>] {
-        let points: [(CGFloat,CGFloat)] = [(0,0),(1,0),(0,1),(1,0),(1,1),(0,1)]
-        return points.map { x,y in
-            SIMD4(Float(output.minX + x*output.width), Float(output.minY + y*output.height), Float(crop.minX + CGFloat(x)*crop.width), Float(crop.minY + CGFloat(y)*crop.height))
+        [0,1,2,1,3,2].flatMap { i -> [SIMD4<Float>] in
+            let uv = Self.square[i]
+            let (p,w) = project(uv)
+            let x = output.minX + p.x*output.width, y = output.minY + p.y*output.height
+            let s = crop.minX + uv.x*crop.width, t = crop.minY + uv.y*crop.height
+            return [SIMD4(Float(x),Float(y),Float(s),Float(t)), SIMD4(Float(uv.x),Float(uv.y),Float(w),0)]
         }
     }
 }
@@ -50,8 +79,8 @@ final class WallGPU {
     using namespace metal;
     struct V { float4 pos [[position]]; float2 uv; float2 local; };
     vertex V project(uint i [[vertex_id]], constant float4 *points [[buffer(0)]]) {
-        float4 p = points[i];
-        return { float4(2*p.x-1, 1-2*p.y, 0, 1), p.zw, p.xy };
+        float4 p = points[2*i], q = points[2*i+1];
+        return { float4(2*p.x-1, 1-2*p.y, 0, 1)*q.z, p.zw, q.xy };
     }
     fragment float4 shade(V v [[stage_in]], texture2d<float> src [[texture(0)]], constant float4 *a [[buffer(0)]]) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
@@ -87,7 +116,7 @@ final class WallGPU {
         let args = [fade, SIMD4<Float>(pattern ? 1 : 0, Float(frame % 1000000), 0, 0)]
         encoder.setFragmentBytes(args, length: args.count * 16, index: 0)
         encoder.setFragmentTexture(input ?? blank, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count/2)
         encoder.endEncoding()
     }
 }
