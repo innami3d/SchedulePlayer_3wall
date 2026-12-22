@@ -16,7 +16,7 @@ struct WorkspaceView: View {
                     if store.showingScheduler {
                         SchedulerSettingsView(store: store)
                     } else if store.showingProject || store.selectedPlaylist == nil {
-                        ProjectSettingsView(store: store, devices: store.devices)
+                        ProjectSettingsView(store: store, devices: store.devices, walls: engine.walls)
                     } else {
                         PlaylistEditor(store: store, engine: engine, library: library)
                     }
@@ -41,7 +41,7 @@ struct WorkspaceView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("GEOBOX PLAYER").font(.headline)
+                    Text("SCHEDULE PLAYER").font(.headline)
                     Text(store.project.name + (store.isDirty ? " · 未保存" : "")).font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -70,10 +70,10 @@ struct WorkspaceView: View {
                 .frame(width: 220, height: 123.75)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 7) {
-                Text("送出プレビュー").font(.headline)
+                Text(engine.walls.multi ? "素材プレビュー" : "送出プレビュー").font(.headline)
                 Text(store.project.playlist(engine.videoState.playlistID)?.name ?? "黒画面で待機中")
                     .font(.callout).lineLimit(1)
-                Text("4K固定 · \(store.project.refreshRate.formatted()) Hz")
+                Text(engine.modeSummary)
                     .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                 if engine.videoState.active && !engine.suppressionReasons.isEmpty {
                     Text(engine.suppressionReasons.joined(separator: " ／ "))

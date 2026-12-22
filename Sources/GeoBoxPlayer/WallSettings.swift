@@ -19,7 +19,7 @@ struct WallSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("MULTI OUTPUT").font(.headline)
+                OutputModeToggle(engine:store.engine, walls:renderer)
                 Spacer()
                 Toggle("選択面のみ", isOn: $solo)
                 Toggle("移動グリッド", isOn: $renderer.pattern).disabled(renderer.level > 0)
@@ -35,30 +35,19 @@ struct WallSettings: View {
                 }
             }
             .frame(height: solo ? 260 : 175)
-            HStack {
-                ForEach(Wall.allCases, id: \.self) { wall in
-                    Picker(wall.title, selection: $test.route.assignments[wall]) {
-                        Text("未選択").tag(CGDirectDisplayID?.none)
-                        ForEach(test.targets) { target in
-                            Text(target.label).tag(Optional(target.id))
-                                .disabled(!test.route.allows(target.id, for: wall, available: test.available))
-                        }
-                    }.labelsHidden()
-                }
-            }.disabled(renderer.active)
+            WallRoutes(test:test,walls:renderer)
             HStack {
                 Button("再検出") { test.refresh(store.engine.controlWindow) }.disabled(renderer.active)
                 Button("3画面へ送出") { store.engine.routeWalls() }
-                    .disabled(test.route.resolve(available: test.available) == nil || renderer.active || test.running)
+                    .disabled(!renderer.multi || test.route.resolve(available: test.available) == nil || renderer.active || test.running)
                 Button("送出を閉じる") { renderer.close(); renderer.message = "3画面停止中" }.disabled(!renderer.active)
-                Button("単画面に戻す") { renderer.single(); store.engine.reconnectDevices() }.disabled(!renderer.multi)
                 Text(renderer.message).foregroundStyle(.secondary)
             }
             HStack {
                 Text(renderer.metrics).monospacedDigit()
                 Spacer()
                 Button("計測リセット") { renderer.resetMonitor() }
-                Button("復旧") { store.engine.recoverWalls() }.disabled(renderer.active || renderer.expected == nil)
+                Button("復旧") { store.engine.recoverWalls() }.disabled(!renderer.multi || renderer.active || renderer.expected == nil)
             }
             Divider()
             Picker("調整対象", selection: $selection) {
@@ -85,7 +74,7 @@ struct WallSettings: View {
                             Button("現在の3画面設定で自動起動") { store.engine.rememberMapping() }.disabled(!renderer.active)
                             Button("自動起動を解除") {
                                 UserDefaults.standard.removeObject(forKey:PlaybackEngine.mappingKey)
-                                renderer.message = "次回は単画面設定で起動します"
+                                renderer.message = "次回は3面の自動送出を行いません"
                             }
                         }
                         Text("自動起動は登録時の設定を復元します。設定変更後は再登録してください。")

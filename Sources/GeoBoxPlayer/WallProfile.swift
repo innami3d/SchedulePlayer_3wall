@@ -109,16 +109,17 @@ extension PlaybackEngine {
         do {
             let value = try profile()
             guard value.screens.count == 3 else { walls.message = "3台を割り当ててください"; return }
-            UserDefaults.standard.set(try JSONEncoder().encode(value),forKey: Self.mappingKey)
+            modeDefaults.set(try JSONEncoder().encode(value),forKey: Self.mappingKey)
             walls.message = "現在の設定を起動時に復元します"
         } catch { walls.message = "出力構成を確認してください" }
     }
 
     func restoreMapping() {
-        guard let data = UserDefaults.standard.data(forKey:Self.mappingKey) else { return }
-        walls.hold()
+        guard let data = modeDefaults.data(forKey:Self.mappingKey) else { return }
+        guard walls.multi else { return }
         do {
             let value = try JSONDecoder().decode(WallProfile.self,from:data).validated()
+            walls.expected = value
             applyProfile(value,start:true)
         } catch { walls.message = "起動設定が不正です。送出を保留しています" }
     }

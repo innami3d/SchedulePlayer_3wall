@@ -5,6 +5,7 @@ import PlayerCore
 struct ProjectSettingsView: View {
     @ObservedObject var store: PlayerStore
     @ObservedObject var devices: OutputDevices
+    @ObservedObject var walls: WallRenderer
     private func binding<T>(_ path: WritableKeyPath<PlayerProject, T>) -> Binding<T> {
         Binding(get: { store.project[keyPath: path] }, set: { value in store.change { $0[keyPath: path] = value } })
     }
@@ -27,7 +28,9 @@ struct ProjectSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Text(store.fileURL?.path ?? "未保存のプロジェクト").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 }
-                Section("映像出力 · 4K固定 / 1系統") {
+                OutputModeSection(engine: store.engine, walls: store.engine.walls, test: store.engine.displayTest)
+                if !walls.multi {
+                Section("1面出力先") {
                     Picker("映像出力先", selection: Binding(get: { store.selectedDisplay?.id ?? store.project.displayID.map { _ in UInt32.max } }, set: store.selectDisplay)) {
                         Text("出力先を選択").tag(nil as UInt32?)
                         if store.selectedDisplay == nil, store.project.displayID != nil {
@@ -35,10 +38,7 @@ struct ProjectSettingsView: View {
                         }
                         ForEach(devices.displays) { display in Text(display.name).tag(Optional(display.id)) }
                     }.fieldHover()
-                    if rates.isEmpty {
-                        Text("接続先に対応する4Kモードがありません。4K対応の出力先を選択してください。")
-                            .foregroundStyle(.orange).font(.caption)
-                    } else {
+                    if !rates.isEmpty {
                         Picker("送出リフレッシュレート", selection: binding(\.refreshRate)) {
                             if !rates.contains(where: { abs($0 - store.project.refreshRate) < 0.01 }) {
                                 Text("\(store.project.refreshRate.formatted()) Hz（現在未対応）").tag(store.project.refreshRate)
@@ -46,8 +46,9 @@ struct ProjectSettingsView: View {
                             ForEach(rates, id: \.self) { rate in Text("\(rate.formatted()) Hz").tag(rate) }
                         }.fieldHover()
                     }
-                    Text("出力先を設定すると4K信号へ切り替え、解除またはアプリ終了時に元の画面設定へ戻します。再生のない時間は黒画面を送出します。素材のfpsは変更しません。")
+                    Text("4Kモードが利用できる場合は指定のHzで4K出力し、それ以外はmacOSの現在の解像度で送出します。未選択時はプレビューのみです。")
                         .font(.caption).foregroundStyle(.secondary)
+                }
                 }
                 Section("素材の規格を固定") {
                     Picker("解像度", selection: binding(\.materialResolution)) {

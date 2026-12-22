@@ -78,7 +78,7 @@ final class PlaybackEngine: ObservableObject {
     private var wasPlaying = false
     let walls = WallRenderer()
     func routeWalls() {
-        guard store?.locked == false, !displayTest.running else { return }
+        guard walls.multi, !walls.active, store?.locked == false, !displayTest.running else { return }
         let targets = displayTest.candidates(controlWindow)
         guard let ids = displayTest.route.resolve(available: Set(targets.map(\.id))) else {
             walls.message = "操作・調整ウィンドウを出力先から移動して再検出してください"
@@ -100,7 +100,7 @@ final class PlaybackEngine: ObservableObject {
     }
     let displayTest = DisplayTest()
     private(set) weak var controlWindow: NSWindow?
-    private var controlWindowClosed = false
+    private(set) var controlWindowClosed = false
     var hasVideoOutput: Bool { walls.active || output.displayID != nil }
     func attachControlWindow(_ window: NSWindow) {
         controlWindow = window; controlWindowClosed = false
@@ -130,7 +130,7 @@ final class PlaybackEngine: ObservableObject {
     var status: String {
         let previewOnly = !walls.multi && videoGate.active && store?.project.displayID == nil && store?.project.displayUUID == nil
         let phase = videoState.active ? (videoMedia.ready ? videoState.phase.title : "読み込み中") : "黒画面で待機"
-        let videoStatus = previewOnly ? "プレビューのみ（\(phase)）" : (videoDisconnected ? "機器の再接続待ち" : phase)
+        let videoStatus = walls.multi && !walls.active ? "3面送出保留" : previewOnly ? "プレビューのみ（\(phase)）" : (videoDisconnected ? "機器の再接続待ち" : phase)
         return "映像：\(videoStatus) ／ 音声：\(audioStatus)"
     }
     private var embeddedVideoHasAudio: Bool {
@@ -161,14 +161,25 @@ final class PlaybackEngine: ObservableObject {
         if audioDisconnected { reasons.append("音声出力先の再接続待ち") }
         return reasons
     }
-    init(store: PlayerStore) { self.store = store }
+    let modeDefaults: UserDefaults
+    init(store: PlayerStore, modeDefaults: UserDefaults = .standard) {
+        self.store = store
+        self.modeDefaults = modeDefaults
+    }
+    func releaseSingle() {
+        output.close()
+        store?.devices.restoreModes()
+        appliedDisplay = nil
+        appliedRate = nil
+    }
     func startClock() {
         guard !controlWindowClosed, timer == nil else { return }
         lastScheduleDate = Date()
-        if UserDefaults.standard.data(forKey: Self.mappingKey) != nil {
+        if Self.prefersThreeWalls(modeDefaults) {
             walls.hold()
             Task { @MainActor [weak self] in
-                guard let self, !self.controlWindowClosed else { return }
+                guard let self, !self.controlWindowClosed, self.walls.multi else { return }
+                self.displayTest.refresh(self.controlWindow)
                 self.restoreMapping()
             }
         }
@@ -285,7 +296,9 @@ final class PlaybackEngine: ObservableObject {
         guard ensureControlWindowVisible() else { throw OutputDevices.DeviceError.missingControlWindow }
         if appliedDisplay != id || appliedRate != store.project.refreshRate {
             output.close(); store.devices.restoreModes()
-            try store.devices.activate4K(displayID: id, refreshRate: store.project.refreshRate)
+            if store.selectedDisplay?.rates.isEmpty == false {
+                try store.devices.activate4K(displayID: id, refreshRate: store.project.refreshRate)
+            }
             appliedDisplay = id; appliedRate = store.project.refreshRate
         }
         try output.open(displayID: id)
