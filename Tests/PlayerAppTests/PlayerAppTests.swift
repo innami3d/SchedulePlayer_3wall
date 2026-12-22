@@ -506,6 +506,14 @@ extension PlayerAppTests {
         XCTAssertFalse(engine.videoDisconnected)
         XCTAssertTrue(engine.status.contains("プレビューのみ"))
         XCTAssertNil(store.error)
+        let firstFrame = try XCTUnwrap(engine.videoMedia.image)
+        let firstStart = try XCTUnwrap(engine.videoMedia.started)
+        for loop in 1...3 {
+            engine.tick(now: firstStart + Double(loop) * 120 + 0.1)
+            XCTAssertTrue(engine.videoVisible)
+            XCTAssertEqual(engine.videoOpacity, 1)
+            XCTAssertTrue(engine.videoMedia.image === firstFrame)
+        }
         engine.stopImmediately()
         // An unavailable saved audio device must not prevent video preview either.
         store.project.audioDeviceUID = "missing-" + UUID().uuidString
@@ -749,6 +757,18 @@ extension PlayerAppTests {
         XCTAssertFalse(engine.audioDisconnected)
         XCTAssertFalse(engine.videoMedia.player.isMuted)
         XCTAssertEqual(engine.videoMedia.player.volume, 0.4, accuracy: 0.001)
+        let item = try XCTUnwrap(engine.videoMedia.player.currentItem)
+        engine.videoMedia.ended = true
+        engine.tick()
+        XCTAssertTrue(engine.videoVisible)
+        XCTAssertEqual(engine.videoOpacity, 1, accuracy: 0.001)
+        XCTAssertTrue(engine.videoMedia.player.currentItem === item)
+        for _ in 0..<100 {
+            if !engine.videoMedia.seeking { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(engine.videoMedia.seeking)
+        XCTAssertTrue(engine.videoVisible)
         // Video sound follows the video's scheduled fade even while the audio lane is stopped.
         store.change { $0.calendarEntries?[0].fades.fadeIn = 10 }
         engine.resetSchedule(reconcile: true)

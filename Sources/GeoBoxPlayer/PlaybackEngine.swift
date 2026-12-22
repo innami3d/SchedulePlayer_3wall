@@ -466,7 +466,9 @@ final class PlaybackEngine: ObservableObject {
         wasPlaying = videoGate.active
         walls.render(self)
         if now - lastDeviceCheck > 2 {
-            lastDeviceCheck = now; store.devices.refresh()
+            lastDeviceCheck = now
+            // Display changes already trigger a full refresh via AppKit.
+            store.devices.refreshAudio()
             store.library.refreshIfChanged(project: project, directory: store.directory)
             store.rememberDeviceIdentities()
             checkWalls()
@@ -610,9 +612,39 @@ final class PlaybackEngine: ObservableObject {
             }
             beginMediaPlayback(lane: lane, media: media, now: now, offset: media.resumeOffset)
         }
-        guard media.ready else { return }
+        guard media.ready, !media.seeking else { return }
         let elapsed = media.image != nil ? now - (media.started ?? now) : media.player.currentTime().seconds
         let fades = lane == .video ? playlist.playbackSettings.videoTrackFades : playlist.playbackSettings.audioTrackFades
+        // Preserve the image or the last decoded frame while a single clip wraps.
+        // Explicit fades, track changes and stops still follow the normal path.
+        if lane == .video, playlist.tracks.count == 1, fades.fadeIn == 0, fades.fadeOut == 0,
+           !media.fadingOut, media.ended || (elapsed.isFinite && elapsed >= media.duration) {
+            let track = playlist.tracks[0]
+            let url = track.resolvedURL(relativeTo: store.directory)
+            if media.image != nil, media.image === store.library.image(url), media.duration == track.imageDuration {
+                media.started = now - elapsed.truncatingRemainder(dividingBy: media.duration)
+                media.ended = false
+                return
+            }
+            if let item = media.player.currentItem, item.asset === store.library.prepared(url)?.asset {
+                media.ended = false
+                media.seeking = true
+                media.player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak media] finished in
+                    Task { @MainActor in
+                        guard let media, media.player.currentItem === item else { return }
+                        media.seeking = false
+                        media.ended = false
+                        if finished {
+                            media.started = ProcessInfo.processInfo.systemUptime
+                            media.player.play()
+                        } else {
+                            media.stop()
+                        }
+                    }
+                }
+                return
+            }
+        }
         let out = min(fades.fadeOut, media.duration / 2)
         if !media.fadingOut && elapsed.isFinite && elapsed >= media.duration - out {
             media.fadingOut = true

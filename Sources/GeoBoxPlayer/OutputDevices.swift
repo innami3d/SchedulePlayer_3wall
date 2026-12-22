@@ -5,13 +5,13 @@ import ColorSync
 
 @MainActor
 final class OutputDevices: ObservableObject {
-    struct Display: Identifiable {
+    struct Display: Identifiable, Equatable {
         var id: CGDirectDisplayID
         var name: String
         var rates: [Double]
         var uuid: String? = nil
     }
-    struct Audio: Identifiable { var id: String; var name: String }
+    struct Audio: Identifiable, Equatable { var id: String; var name: String }
     @Published private(set) var displays: [Display] = []
     @Published private(set) var audio: [Audio] = []
     private var screenObserver: NSObjectProtocol?
@@ -24,26 +24,31 @@ final class OutputDevices: ObservableObject {
         }
     }
     func refresh() {
-        displays = NSScreen.screens.compactMap { screen in
+        let updated: [Display] = NSScreen.screens.compactMap { screen in
             guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 else { return nil }
             let rates = Array(Set(Self.modes(id).map(\.refreshRate).filter { $0 > 0 })).sorted()
             let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue()
             return Display(id: id, name: screen.localizedName, rates: rates,
                            uuid: uuid.map { CFUUIDCreateString(nil, $0) as String })
         }
+        if displays != updated { displays = updated }
+        refreshAudio()
+    }
+    func refreshAudio() {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr else { audio = []; return }
         var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
         let status = ids.withUnsafeMutableBytes { AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, $0.baseAddress!) }
         guard status == noErr else { audio = []; return }
-        audio = ids.compactMap { id in
+        let updated: [Audio] = ids.compactMap { id in
             var streams = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
             var streamSize: UInt32 = 0
             guard AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &streamSize) == noErr, streamSize > 0,
                   let uid = Self.string(id, kAudioDevicePropertyDeviceUID), let name = Self.string(id, kAudioObjectPropertyName) else { return nil }
             return Audio(id: uid, name: name)
         }
+        if audio != updated { audio = updated }
     }
     static func matchingDisplay(id: UInt32?, uuid: String?, in displays: [Display]) -> Display? {
         // Once a persistent identity exists, never fall back to a recycled display number.
