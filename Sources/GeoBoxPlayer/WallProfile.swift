@@ -61,6 +61,8 @@ extension Panel {
 
 @MainActor
 extension PlaybackEngine {
+    static let routeKey = "SchedulePlayerDev.lastWallScreens"
+    static let disableAutoKey = "SchedulePlayerDev.disableWallStartup"
     static let mappingKey = "SchedulePlayerDev.startupMapping"
 
     func screenMap() -> [UInt32:WallProfile.Screen] {
@@ -105,11 +107,19 @@ extension PlaybackEngine {
         // Automatic routing must preserve project settings and live edits.
         let legacy = !start && value.panels.contains { $0.geo == nil }
         if !start { walls.panels = value.convertedPanels }
+        waitingForScreens = false
+        walls.expected = nil
         displayTest.refresh(controlWindow)
-        if let route = value.route(screenMap()) {
-            displayTest.route = route
-            walls.message = "設定を復元しました"
-            if start { routeWalls() }
+        if value.screens.count == 3 {
+            walls.expected = value
+            if walls.multi {
+                waitingForScreens = true
+                walls.message = "登録した3台の接続と解像度を確認中"
+                retryWallRoute()
+            } else if let route = value.route(screenMap()) {
+                displayTest.route = route
+                walls.message = "設定を復元しました"
+            }
         } else {
             walls.message = "補正を復元しました。出力先を選択してください"
         }
@@ -121,17 +131,44 @@ extension PlaybackEngine {
             let value = try profile()
             guard value.screens.count == 3 else { walls.message = "3台を割り当ててください"; return }
             modeDefaults.set(try JSONEncoder().encode(value),forKey: Self.mappingKey)
-            walls.message = "現在の設定を起動時に復元します"
+            saveWallRoute(value)
+            walls.message = "補正を起動時の既定にしました"
         } catch { walls.message = "出力構成を確認してください" }
     }
 
-    func restoreMapping() {
-        guard let data = modeDefaults.data(forKey:Self.mappingKey) else { return }
-        guard walls.multi else { return }
+    var autoStartWalls: Bool {
+        get { !modeDefaults.bool(forKey:Self.disableAutoKey) }
+        set {
+            modeDefaults.set(!newValue,forKey:Self.disableAutoKey)
+            objectWillChange.send()
+        }
+    }
+
+    // Persist routing only. Project corrections and the explicit venue backup stay independent.
+    func saveWallRoute(_ profile: WallProfile) {
+        guard profile.screens.count == 3, (try? profile.validated()) != nil,
+              let data = try? JSONEncoder().encode(profile.screens) else { return }
+        modeDefaults.set(data,forKey:Self.routeKey)
+    }
+
+    func restoreMapping(start: Bool = true) {
+        guard walls.multi, !walls.active else { return }
         do {
-            let value = try JSONDecoder().decode(WallProfile.self,from:data).validated()
-            walls.expected = value
-            applyProfile(value,start:true)
+            let screens: [WallProfile.Screen]
+            if let data = modeDefaults.data(forKey:Self.routeKey) {
+                screens = try JSONDecoder().decode([WallProfile.Screen].self,from:data)
+            } else if let data = modeDefaults.data(forKey:Self.mappingKey) {
+                screens = try JSONDecoder().decode(WallProfile.self,from:data).validated().screens
+            } else { return }
+            guard screens.count == 3 else { throw CocoaError(.fileReadCorruptFile) }
+            let value = try WallProfile(panels:walls.panels,screens:screens).validated()
+            if start {
+                applyProfile(value,start:true)
+            } else {
+                walls.expected = value
+                waitingForScreens = false
+                walls.message = "起動時の自動送出はオフです"
+            }
         } catch { walls.message = "起動設定が不正です。送出を保留しています" }
     }
 }

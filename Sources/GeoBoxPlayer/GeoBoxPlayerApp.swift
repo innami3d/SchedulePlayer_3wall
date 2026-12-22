@@ -17,7 +17,7 @@ struct GeoBoxPlayerApp: App {
                 .onReceive(NotificationCenter.default.publisher(for:NSApplication.didChangeScreenParametersNotification)) { _ in
                     let engine = store.engine
                     if engine.walls.active {
-                        engine.suspendWalls("画面構成変更のため停止しました。復旧ボタンで照合してください")
+                        engine.suspendWalls("画面構成が変わりました。同じ3台が揃うと自動復帰します")
                     } else if !engine.displayTest.running {
                         engine.displayTest.refresh(engine.controlWindow,changed:true)
                     }

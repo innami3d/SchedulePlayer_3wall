@@ -35,6 +35,7 @@ extension PlaybackEngine {
     func suspendWalls(_ reason: String) {
         guard walls.active else { return }
         walls.close()
+        waitingForScreens = walls.expected != nil
         displayTest.refresh(controlWindow,changed:true)
         walls.message = reason
         store?.message = reason
@@ -45,19 +46,50 @@ extension PlaybackEngine {
         let map = screenMap()
         guard let match = expected.route(map),
               match.assignments == displayTest.route.assignments else {
-            suspendWalls("出力先が変化しました。再検出して復旧してください")
+            suspendWalls("出力先が変化しました。登録した3台が揃うと自動復帰します")
             return
         }
     }
 
-    func recoverWalls() {
-        guard let expected = walls.expected, !walls.active, !displayTest.running else { return }
+    func retryWallRoute() {
+        guard waitingForScreens, canRouteWalls, let expected = walls.expected,
+              let route = expected.route(screenMap()) else { return }
         displayTest.refresh(controlWindow)
-        guard let route = expected.route(screenMap()) else {
-            walls.message = "3台の識別情報と解像度が一致しません"
-            return
-        }
         displayTest.route = route
+        routeWalls()
+    }
+
+    func pauseWalls() {
+        guard walls.active, store?.locked == false else { return }
+        waitingForScreens = false
+        walls.close()
+        walls.message = "手動停止中。再開するか、出力先を変更してください"
+    }
+
+    func recoverWalls() {
+        guard canRouteWalls, walls.expected != nil else { return }
+        waitingForScreens = true
+        walls.message = "登録した3台の接続と解像度を確認中"
+        retryWallRoute()
+    }
+
+    func selectWall(_ wall: Wall, id: CGDirectDisplayID?) {
+        guard canRouteWalls, displayTest.route.assignments[wall] != id else { return }
+        if let id, !displayTest.route.allows(id,for:wall,available:displayTest.available) { return }
+        beginWallAssignment()
+        displayTest.route.assignments[wall] = id
+        startAssignedWalls()
+    }
+
+    func beginWallAssignment() {
+        waitingForScreens = false
+        walls.expected = nil
+        walls.message = "左・中央・右を選ぶと自動送出します"
+    }
+
+    func startAssignedWalls() {
+        guard canRouteWalls,
+              displayTest.route.resolve(available:displayTest.available) != nil else { return }
         routeWalls()
     }
 }

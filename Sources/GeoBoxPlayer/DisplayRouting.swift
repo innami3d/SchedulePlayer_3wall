@@ -139,10 +139,14 @@ struct DisplayTestSheet: View {
     @ObservedObject var test: DisplayTest
     let engine: PlaybackEngine
     @Environment(\.dismiss) private var dismiss
+    @State private var tested = false
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("3画面の出力テスト").font(.title2.bold())
             Text("操作画面とミラーリング中の画面は対象外です。拡張画面を3台選択してください。")
+            if engine.walls.multi {
+                Text("3面モードではテストを終えて閉じると、確認した3台に自動送出します。").font(.caption)
+            }
             ForEach(Wall.allCases, id: \.self) { wall in
                 HStack {
                     Circle().fill(wall.color).frame(width: 12)
@@ -165,7 +169,10 @@ struct DisplayTestSheet: View {
                     Button("テスト停止") { test.stop() }.keyboardShortcut(.cancelAction)
                 } else {
                     Button("閉じる") { dismiss() }.keyboardShortcut(.cancelAction)
-                    Button("テスト開始") { test.start(engine) }
+                    Button("テスト開始") {
+                        test.start(engine)
+                        tested = test.running
+                    }
                         .disabled(test.route.resolve(available: test.available) == nil)
                         .buttonStyle(.borderedProminent)
                 }
@@ -173,8 +180,22 @@ struct DisplayTestSheet: View {
         }
         .padding(24).frame(width: 610)
         .interactiveDismissDisabled(test.running)
-        .onAppear { if engine.walls.active { dismiss() } else { test.refresh(engine.controlWindow) } }
-        .onDisappear { test.stop() }
+        .onAppear {
+            if engine.walls.active { dismiss(); return }
+            engine.testingRoutes = true
+            test.refresh(engine.controlWindow)
+        }
+        .onChange(of:test.route.assignments) { _, _ in tested = false }
+        .onDisappear {
+            test.stop()
+            engine.testingRoutes = false
+            if tested && engine.canRouteWalls && test.route.resolve(available:test.available) != nil {
+                engine.beginWallAssignment()
+                engine.startAssignedWalls()
+            } else {
+                engine.retryWallRoute()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             test.refresh(engine.controlWindow, changed: true)
         }

@@ -19,14 +19,15 @@ extension PlaybackEngine {
             walls.level = 0
             releaseSingle()
             walls.message = "左・中央・右を割り当ててください"
-            if displayTest.route.assignments.isEmpty && modeDefaults.data(forKey: Self.mappingKey) != nil {
+            if modeDefaults.data(forKey: Self.routeKey) != nil || modeDefaults.data(forKey: Self.mappingKey) != nil {
                 restoreMapping()
-            } else if displayTest.route.resolve(available: displayTest.available) != nil {
-                routeWalls()
+            } else if displayTest.route.resolve(available:displayTest.available) != nil {
+                startAssignedWalls()
             } else {
                 displayTest.refresh(controlWindow)
             }
         } else {
+            waitingForScreens = false
             walls.single()
             reconnectDevices()
         }
@@ -65,6 +66,7 @@ struct OutputModeToggle: View {
 }
 
 struct WallRoutes: View {
+    let engine: PlaybackEngine
     @ObservedObject var test: DisplayTest
     @ObservedObject var walls: WallRenderer
     var body: some View {
@@ -72,7 +74,7 @@ struct WallRoutes: View {
             ForEach(Wall.allCases, id: \.self) { wall in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(wall.title).font(.caption)
-                    Picker(wall.title, selection: $test.route.assignments[wall]) {
+                    Picker(wall.title, selection: Binding(get:{ test.route.assignments[wall] },set:{ engine.selectWall(wall,id:$0) })) {
                         Text("未選択").tag(CGDirectDisplayID?.none)
                         ForEach(test.targets) { target in
                             Text(target.label).tag(Optional(target.id))
@@ -97,15 +99,23 @@ struct OutputModeSection: View {
             Text("入力モード共通。3面では左・中央・右の順に投影先を指定します。")
                 .font(.caption).foregroundStyle(.secondary)
             if walls.multi {
-                WallRoutes(test: test, walls: walls)
+                WallRoutes(engine:engine,test:test,walls:walls)
+                    .onAppear {
+                        if !walls.active && !test.running && test.route.assignments.isEmpty {
+                            test.refresh(engine.controlWindow)
+                        }
+                    }
+                Text("3台を割り当てると自動送出します。接続が切れた場合も同じ3台が揃うと復帰します。")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("次回起動時も同じ3台に自動送出",isOn:Binding(get:{ engine.autoStartWalls },set:{ engine.autoStartWalls = $0 }))
                 HStack {
-                    Button("再検出") { test.refresh(engine.controlWindow) }.disabled(walls.active || test.running)
-                    Button("3面に送出") { engine.routeWalls() }.buttonStyle(.borderedProminent)
-                        .disabled(walls.active || test.running || test.route.resolve(available:test.available) == nil)
+                    Button("再検出") { engine.beginWallAssignment(); test.refresh(engine.controlWindow) }.disabled(walls.active || test.running)
                     Button("映像マッピング…") { dismiss(); openWindow(id:"mapping") }
-                    if walls.active { Button("送出を閉じる") { walls.close() } }
+                    if walls.active { Button("送出を閉じる") { engine.pauseWalls() } }
                     if !walls.active && walls.expected != nil {
-                        Button("復旧") { engine.recoverWalls() }
+                        Button(engine.waitingForScreens ? "再照合" : "送出を再開") { engine.recoverWalls() }
+                    } else if !walls.active && test.route.resolve(available:test.available) != nil {
+                        Button("再試行") { engine.startAssignedWalls() }
                     }
                 }
                 Text(walls.active ? walls.outputStatus : "送出保留 · 選択可能な画面 \(test.targets.count) 台")

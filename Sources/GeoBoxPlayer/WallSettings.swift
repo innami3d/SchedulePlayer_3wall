@@ -62,7 +62,7 @@ struct WallSettings: View {
             }
             .frame(height: solo ? 260 : 175)
             HStack {
-                if !renderer.active { Text("画面の割り当てと送出開始は「出力・投影」で行います。").font(.caption) }
+                if !renderer.active { Text("「出力・投影」で3台を割り当てると自動送出します。").font(.caption) }
                 if renderer.active { Text(renderer.outputStatus) }
                 Text(renderer.message).foregroundStyle(.secondary)
             }
@@ -70,7 +70,9 @@ struct WallSettings: View {
                 Text(renderer.metrics).monospacedDigit()
                 Spacer()
                 Button("計測リセット") { renderer.resetMonitor() }
-                Button("復旧") { store.engine.recoverWalls() }.disabled(!renderer.multi || renderer.active || renderer.expected == nil)
+                if renderer.multi && !renderer.active && renderer.expected != nil {
+                    Button("送出を再開") { store.engine.recoverWalls() }
+                }
             }
             Divider()
             Picker("調整対象", selection: Binding(get: { selection }, set: {
@@ -135,13 +137,8 @@ struct WallSettings: View {
                         Button("設定を開く…") { store.engine.loadProfile() }.disabled(renderer.active || test.running)
                     }
                     Text("出力先がすべて未選択の場合は補正のみ保存します。読み込みは3画面送出を閉じてから行ってください。")
-                    HStack {
-                        Button("現在の3画面設定で自動起動") { store.engine.rememberMapping() }.disabled(!renderer.active)
-                        Button("自動起動を解除") {
-                            UserDefaults.standard.removeObject(forKey:PlaybackEngine.mappingKey)
-                            renderer.message = "次回は3面の自動送出を行いません"
-                        }
-                    }
+                    Button("現在の補正を起動時の既定にする") { store.engine.rememberMapping() }.disabled(!renderer.active)
+                    Text("3面モードで出力先を含む会場設定を開くと、同じ3台が揃った時点で自動送出します。").font(.caption)
                     Text("補正値はプロジェクトの保存（⌘S）で記録します。自動起動時も保存した補正値を優先します。")
                 }
             }

@@ -149,8 +149,15 @@ final class PlaybackEngine: ObservableObject {
             if walls.level != 0 { walls.level = 0 }
         }
     }
+    var waitingForScreens = false
+    var testingRoutes = false
+    var canRouteWalls: Bool {
+        walls.multi && !walls.active && !controlWindowClosed && !shuttingDown &&
+            store?.locked == false && !displayTest.running && !testingRoutes
+    }
+
     func routeWalls() {
-        guard walls.multi, !walls.active, store?.locked == false, !displayTest.running else { return }
+        guard canRouteWalls else { return }
         let targets = displayTest.candidates(controlWindow)
         guard let ids = displayTest.route.resolve(available: Set(targets.map(\.id))) else {
             walls.message = "操作・調整ウィンドウを出力先から移動して再検出してください"
@@ -166,9 +173,13 @@ final class PlaybackEngine: ObservableObject {
         appliedDisplay = nil; appliedRate = nil
         let fresh = displayTest.candidates(controlWindow)
         guard expected.route(screenMap())?.assignments == displayTest.route.assignments else {
-            walls.hold(); walls.message = "解像度変更後に再検出してください"; return
+            walls.hold(); waitingForScreens = true; walls.message = "登録した解像度での再接続を待っています"; return
         }
-        walls.start(ids.compactMap { id in fresh.first { $0.id == id }?.screen })
+        let screens = ids.compactMap { id in fresh.first { $0.id == id }?.screen }
+        guard screens.count == 3 else { waitingForScreens = true; return }
+        waitingForScreens = false
+        walls.start(screens)
+        if walls.active { saveWallRoute(expected) }
     }
     let displayTest = DisplayTest()
     private(set) weak var controlWindow: NSWindow?
@@ -176,6 +187,10 @@ final class PlaybackEngine: ObservableObject {
     var hasVideoOutput: Bool { walls.active || output.displayID != nil }
     func attachControlWindow(_ window: NSWindow) {
         controlWindow = window; controlWindowClosed = false
+        if walls.multi && !walls.active && displayTest.route.assignments.isEmpty && !testingRoutes {
+            displayTest.refresh(window)
+        }
+        retryWallRoute()
     }
     @discardableResult func ensureControlWindowVisible() -> Bool {
         guard !controlWindowClosed, let controlWindow else { return false }
@@ -277,11 +292,8 @@ final class PlaybackEngine: ObservableObject {
         lastScheduleDate = Date()
         if Self.prefersThreeWalls(modeDefaults) {
             walls.hold()
-            Task { @MainActor [weak self] in
-                guard let self, !self.controlWindowClosed, self.walls.multi else { return }
-                self.displayTest.refresh(self.controlWindow)
-                self.restoreMapping()
-            }
+            displayTest.refresh(controlWindow)
+            restoreMapping(start:autoStartWalls)
         }
         store?.rememberDeviceIdentities()
         if store?.fileURL != nil { recoveryLanes = Set(MediaLane.allCases) }
@@ -563,6 +575,7 @@ final class PlaybackEngine: ObservableObject {
             store.library.refreshIfChanged(project: store.project, directory: store.directory)
             store.rememberDeviceIdentities()
             checkWalls()
+            retryWallRoute()
             reconnectDevices()
         }
         if outputIsActive || hasVideoOutput { beginActivity() } else { endActivity() }
