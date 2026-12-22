@@ -6,6 +6,7 @@ Mac miniから1系統の4K映像を送出する、macOS向けSwiftアプリで�
 - 開発環境：Xcode 16以降／Swift 6以降
 - 対応OS：macOS 14以降
 - 仕様：[REQUIREMENTS.md](REQUIREMENTS.md)
+- [Mac Studio 3画面出力の開発計画](docs/MULTI_OUTPUT_PLAN.md)（開発中）
 
 ## Web操作（任意）
 
