@@ -128,7 +128,17 @@ final class WallGPU {
     }
     fragment float4 shade(V v [[stage_in]], texture2d<float> src [[texture(0)]], constant float4 *a [[buffer(0)]]) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
-        float3 rgb = mix(a[0].rgb, src.sample(s,v.uv).rgb, a[0].w);
+        float2 uv = v.uv;
+        float2 limits = float2(0,1);
+        if (a[5].w > 0 && (a[24].z > 0 || a[24].w < 1)) {
+            float2 band = a[24].zw;
+            if (a[1].x == 0 && a[1].z == 0 && (uv.y < band.x || uv.y > band.y))
+                return float4(0,0,0,1);
+            float pad = min(0.5f/float(src.get_height()), (band.y-band.x)*0.5f);
+            limits = band + float2(pad,-pad);
+            uv.y = clamp(uv.y,limits.x,limits.y);
+        }
+        float3 rgb = mix(a[0].rgb, src.sample(s,uv).rgb, a[0].w);
         if (a[1].x > 0) {
             float2 grid = fract(v.uv * float2(48,9));
             float line = step(abs(v.uv.x - fract(a[1].y / 360)), .003);
@@ -160,8 +170,8 @@ final class WallGPU {
                 if (any(v.uv<0) || any(v.uv>1)) return float4(0,0,0,1);
                 if (a[12].w != 0) {
                     float2 stepUV = 1.0/float2(src.get_width(),src.get_height());
-                    float3 blur = (src.sample(s,v.uv+float2(stepUV.x,0)).rgb + src.sample(s,v.uv-float2(stepUV.x,0)).rgb
-                                 + src.sample(s,v.uv+float2(0,stepUV.y)).rgb + src.sample(s,v.uv-float2(0,stepUV.y)).rgb)*.25;
+                    float3 blur = (src.sample(s,uv+float2(stepUV.x,0)).rgb + src.sample(s,uv-float2(stepUV.x,0)).rgb
+                                 + src.sample(s,float2(uv.x,min(limits.y,uv.y+stepUV.y))).rgb + src.sample(s,float2(uv.x,max(limits.x,uv.y-stepUV.y))).rgb)*.25;
                     rgb += a[12].w*(rgb-mix(a[0].rgb,blur,a[0].w));
                 }
                 float3 axis = normalize(float3(1));
@@ -217,7 +227,8 @@ final class WallGPU {
                     SIMD4(Float(panel.red*panel.gain), Float(panel.green*panel.gain), Float(panel.blue*panel.gain), Float(panel.lift)),
                     SIMD4(Float(panel.maskLeft), Float(panel.maskRight), Float(panel.maskTop), Float(panel.maskBottom))]
         args += mesh.parameters
-        args.append(SIMD4(Float(texture.width),Float(texture.height),0,0))
+        let band = panel.geo?.inputBand
+        args.append(SIMD4(Float(texture.width),Float(texture.height),Float(band?.start ?? 0),Float(band?.end ?? 1)))
         encoder.setFragmentBytes(args, length: args.count * 16, index: 0)
         encoder.setFragmentTexture(input ?? blank, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: mesh.count)

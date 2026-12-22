@@ -122,6 +122,7 @@ struct WallSettings: View {
         ScrollView {
             if page != 5 {
                 if page == 0 {
+                    LayoutEditor(panels:$renderer.panels, selection:selection)
                     FramingEditor(panels:$renderer.panels, selection:selection)
                     Divider()
                     Text("選択面の分割と重なり").font(.headline)
@@ -148,6 +149,80 @@ struct WallSettings: View {
                     Text("補正値はプロジェクトの保存（⌘S）で記録します。自動起動時も保存した補正値を優先します。")
                 }
             }
+        }
+    }
+}
+
+private struct LayoutEditor: View {
+    @Binding var panels: [Panel]
+    let selection: Int
+    @State private var draft = ThreeWallLayout()
+    @State private var expanded = false
+    @State private var notice = ""
+
+    private func apply() {
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        guard let updated = draft.applying(to:panels) else {
+            notice = "入力範囲・重なり幅を確認してください。Edgeは0または50〜1920出力pxです。"
+            return
+        }
+        panels = updated
+        notice = "3面に適用しました。位置・倍率を調整後、⌘Sで保存してください。"
+        expanded = false
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:5) {
+            HStack {
+                Button("Tatami 4K") { draft = ThreeWallLayout(); expanded = true; notice = "" }
+                Button("黒帯なし 3840×854") {
+                    draft = ThreeWallLayout(height:854,top:0,bottom:0)
+                    expanded = true; notice = ""
+                }
+                Button("標準3分割") {
+                    draft = ThreeWallLayout(top:0,bottom:0,seam:0)
+                    expanded = true; notice = ""
+                }
+                Spacer()
+                if let g = panels[selection].geo {
+                    let rect = g.crop
+                    Text(String(format:"選択面  X %.2f  Y %.2f   %.2f × %.2f px",
+                        rect.minX * CGFloat(g.inputW),rect.minY * CGFloat(g.inputH),
+                        rect.width * CGFloat(g.inputW),rect.height * CGFloat(g.inputH)))
+                        .font(.caption).monospacedDigit()
+                }
+            }
+            DisclosureGroup("3面レイアウトを設定",isExpanded:Binding(get:{ expanded },set:{ show in
+                if show, let g = panels[selection].geo {
+                    draft = ThreeWallLayout(width:g.inputW,height:g.inputH,
+                        top:Int(((g.inputBand?.start ?? 0) * Double(g.inputH)).rounded()),
+                        bottom:Int(((1 - (g.inputBand?.end ?? 1)) * Double(g.inputH)).rounded()),
+                        seam:min(2700,max(0,GeoParameters.rounded(1.5 * (g.overlap.left + g.overlap.right)))))
+                }
+                notice = ""
+                expanded = show
+            })) {
+                HStack(spacing:14) {
+                    VStack {
+                        GeoValue("入力幅",$draft.width,1...16384)
+                        GeoValue("入力高さ",$draft.height,1...16384)
+                        GeoValue("重なり px",$draft.seam,0...2700)
+                    }
+                    VStack {
+                        GeoValue("上を除外 px",$draft.top,0...16383)
+                        GeoValue("下を除外 px",$draft.bottom,0...16383)
+                        Text(String(format:"1面 %.2f × %d px   継ぎ目各 %.2f px",
+                            (Double(draft.width)+2*draft.seam)/3,draft.height-draft.top-draft.bottom,draft.seam))
+                            .font(.caption).monospacedDigit()
+                    }
+                }
+                HStack {
+                    Text("3面の分割・位置・倍率・Overlap・Edgeを置き換えます。格子と色は保持します。").font(.caption)
+                    Spacer()
+                    Button("3面に適用") { apply() }.buttonStyle(.borderedProminent)
+                }
+            }
+            if !notice.isEmpty { Text(notice).font(.caption) }
         }
     }
 }

@@ -344,7 +344,7 @@ struct FramingEditor: View {
     private var g: GeoParameters { panels[selection].geo ?? GeoParameters() }
     private var current: GeoFraming { (all ? g.wallFrame : g.panelFrame) ?? GeoFraming() }
     private var w: Double { Double(all ? g.inputW : g.width) }
-    private var h: Double { Double(all ? g.inputH : g.height) }
+    private var h: Double { all ? g.contentHeight : Double(g.height) }
 
     private func apply(_ value: GeoFraming?) {
         guard let value, value.valid else {

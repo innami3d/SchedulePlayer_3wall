@@ -56,6 +56,7 @@ extension OutputModeTests {
         let store = PlayerStore(restoreLastProject:false)
         store.fileURL = url
         let walls = store.engine.walls
+        walls.panels = try XCTUnwrap(ThreeWallLayout().applying(to:walls.panels))
         for i in 0..<3 {
             walls.panels[i].geo?.wallFrame = GeoFraming(zoomX:120.3,zoomY:98.6,x:-0.1,y:0.03)
         }

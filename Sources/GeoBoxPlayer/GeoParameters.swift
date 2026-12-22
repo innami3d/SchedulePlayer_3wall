@@ -58,9 +58,15 @@ struct GeoParameters: Codable, Equatable {
     // Missing keys in pre-Build 13 projects mean identity.
     var wallFrame: GeoFraming?
     var panelFrame: GeoFraming?
+    // Input matte is removed before framing, so Fit and Reset operate on artwork.
+    var inputBand: InputBand?
+    var contentHeight: Double { Double(inputH) * (inputBand?.span ?? 1) }
 
     var crop: CGRect {
-        (wallFrame ?? GeoFraming()).sample(panelCrop)
+        let r = (wallFrame ?? GeoFraming()).sample(panelCrop)
+        guard let band = inputBand else { return r }
+        return CGRect(x:r.minX, y:band.start + r.minY * band.span,
+                      width:r.width, height:r.height * band.span)
     }
     var panelCrop: CGRect {
         let base = baseCrop
@@ -70,11 +76,11 @@ struct GeoParameters: Codable, Equatable {
                       width:local.width * base.width, height:local.height * base.height)
     }
     var baseCrop: CGRect {
-        let w = CGFloat(inputW)/CGFloat(zoomH), h = CGFloat(inputH)/CGFloat(zoomV)
+        let w = CGFloat(inputW)/CGFloat(zoomH), h = CGFloat(contentHeight)/CGFloat(zoomV)
         return CGRect(x:(CGFloat(panH-1)*w-CGFloat(overlap.left))/CGFloat(inputW),
-                      y:(CGFloat(panV-1)*h-CGFloat(overlap.top))/CGFloat(inputH),
+                      y:(CGFloat(panV-1)*h-CGFloat(overlap.top))/CGFloat(contentHeight),
                       width:(w+CGFloat(overlap.left+overlap.right))/CGFloat(inputW),
-                      height:(h+CGFloat(overlap.top+overlap.bottom))/CGFloat(inputH))
+                      height:(h+CGFloat(overlap.top+overlap.bottom))/CGFloat(contentHeight))
     }
     func origin(_ i: Int) -> CGPoint {
         CGPoint(x:CGFloat(i%columns)/CGFloat(columns-1),y:CGFloat(i/columns)/CGFloat(rows-1))
@@ -91,7 +97,7 @@ struct GeoParameters: Codable, Equatable {
         guard [inputW,inputH,width,height].allSatisfy({ (1...16384).contains($0) }),
               (1...15).contains(zoomH), (1...15).contains(zoomV),
               (1...zoomH).contains(panH), (1...zoomV).contains(panV),
-              wallFrame?.valid != false, panelFrame?.valid != false,
+              inputBand?.valid != false, wallFrame?.valid != false, panelFrame?.valid != false,
               overlap.values.allSatisfy({ abs($0) <= 1800 }), baseCrop.size.width > 0, baseCrop.size.height > 0,
               edge.values.enumerated().allSatisfy({ i,v in v == 0 || (50...(i < 2 ? 1920 : 1200)).contains(v) }),
               (mask.values+shift.values).allSatisfy({ (-100...500).contains($0) }),
@@ -212,7 +218,7 @@ extension GeoParameters {
         let bounds: CGRect
         let aspect: Double
         let local: CGRect?
-        let pixelAspect = Double(inputW) / Double(inputH) * Double(height) / Double(width)
+        let pixelAspect = Double(inputW) / contentHeight * Double(height) / Double(width)
         if let wall {
             let crops = wall.map { $0.panelCrop }
             guard let left = crops.map({ $0.minX }).min(), let right = crops.map({ $0.maxX }).max(),
@@ -243,5 +249,45 @@ extension GeoParameters {
             result.y = local.map { h * ($0.midY - 0.5) } ?? (bounds.midY - 0.5)
         }
         return result.valid ? result : nil
+    }
+}
+
+struct InputBand: Codable, Equatable {
+    let start: Double
+    let end: Double
+    var span: Double { end - start }
+    var valid: Bool { start >= 0 && end <= 1 && span >= 1.0 / 16384 }
+}
+
+// Input overlap is shared by two adjacent crops. Edge is measured in output pixels.
+struct ThreeWallLayout {
+    var width = 3840
+    var height = 2160
+    var top = 653
+    var bottom = 653
+    var seam = 357.0
+
+    func applying(to panels: [Panel]) -> [Panel]? {
+        guard panels.count == 3, (1...16384).contains(width), (1...16384).contains(height),
+              (0..<height).contains(top), (0..<(height-top)).contains(bottom),
+              seam >= 0, seam * 4 < Double(width) else { return nil }
+        let slice = (Double(width) + 2 * seam) / 3
+        let third = seam / 3
+        var next = panels
+        for i in next.indices {
+            guard var g = next[i].geo else { return nil }
+            g.inputW = width
+            g.inputH = height
+            g.inputBand = top == 0 && bottom == 0 ? nil :
+                InputBand(start:Double(top)/Double(height),end:Double(height-bottom)/Double(height))
+            g.zoomH = 3; g.zoomV = 1; g.panH = i+1; g.panV = 1
+            g.wallFrame = nil; g.panelFrame = nil
+            g.overlap = GeoSides(left:Double(i)*third, right:Double(2-i)*third)
+            let feather = Double(g.width) * seam / slice
+            g.edge = GeoSides(left:i == 0 ? 0 : feather, right:i == 2 ? 0 : feather)
+            guard g.valid else { return nil }
+            next[i].geo = g
+        }
+        return next
     }
 }

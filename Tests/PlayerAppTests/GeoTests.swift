@@ -256,3 +256,71 @@ extension WallTests {
         XCTAssertEqual(try JSONDecoder().decode(GeoParameters.self,from:old).crop,wall[0].baseCrop)
     }
 }
+
+extension WallTests {
+    func testTatami4KLayout() throws {
+        var original = Panel.geoThirds()
+        original[1].geo?.width = 3840
+        original[1].geo?.height = 2160
+        original[1].geo?.points[1].x = -3.75
+        original[0].geo?.brightness = 61
+        let result = try XCTUnwrap(ThreeWallLayout().applying(to:original))
+        XCTAssertEqual(result[1].geo?.points, original[1].geo?.points)
+        XCTAssertEqual(result[0].geo?.brightness,61)
+        let wall = result.compactMap { $0.geo }
+        XCTAssertEqual(wall.count,3)
+        for (i,g) in wall.enumerated() {
+            XCTAssertEqual(g.crop.minX * 3840,Double(1161*i),accuracy:1e-8)
+            XCTAssertEqual(g.crop.width * 3840,1518,accuracy:1e-8)
+            XCTAssertEqual(g.crop.minY * 2160,653,accuracy:1e-8)
+            XCTAssertEqual(g.crop.maxY * 2160,1507,accuracy:1e-8)
+            XCTAssertEqual(g.edge.left/Double(g.width),i == 0 ? 0 : 357.0/1518,accuracy:1e-9)
+            XCTAssertEqual(g.edge.right/Double(g.width),i == 2 ? 0 : 357.0/1518,accuracy:1e-9)
+            if i > 0 {
+                XCTAssertEqual((wall[i-1].crop.maxX-g.crop.minX)*3840,357,accuracy:1e-8)
+            }
+            var fitted = g
+            fitted.wallFrame = try XCTUnwrap(g.fitted(.height,wall:wall))
+            XCTAssertEqual(fitted.crop.height * 2160,854,accuracy:1e-8)
+        }
+        let profile = try WallProfile(panels:result,screens:[]).validated()
+        XCTAssertEqual(try JSONDecoder().decode(WallProfile.self,from:JSONEncoder().encode(profile)).validated(),profile)
+        let strip = try XCTUnwrap(ThreeWallLayout(height:854,top:0,bottom:0).applying(to:result))
+        XCTAssertEqual(strip[0].geo?.crop.height,1)
+        XCTAssertNil(ThreeWallLayout(height:1000).applying(to:original))
+        XCTAssertNil(ThreeWallLayout(seam:1000).applying(to:original))
+    }
+}
+
+import Metal
+
+extension WallTests {
+    func testTatamiMetalExcludesLetterboxAtBothEdges() throws {
+        let gpu = try XCTUnwrap(WallGPU())
+        let source = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:3840,height:2160,mipmapped:false)
+        source.storageMode = .shared
+        let input = try XCTUnwrap(gpu.device.makeTexture(descriptor:source))
+        var pixels = [UInt32](repeating:0xff000000,count:3840*2160)
+        for i in (653*3840)..<(1507*3840) { pixels[i] = 0xffffffff }
+        pixels.withUnsafeBytes {
+            input.replace(region:MTLRegionMake2D(0,0,3840,2160),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:3840*4)
+        }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:1920,height:1080,mipmapped:false)
+        desc.usage = .renderTarget
+        desc.storageMode = .shared
+        let output = try XCTUnwrap(gpu.device.makeTexture(descriptor:desc))
+        let panels = try XCTUnwrap(ThreeWallLayout().applying(to:Panel.geoThirds()))
+        for (channel,panel) in panels.enumerated() {
+            let cmd = try XCTUnwrap(gpu.queue.makeCommandBuffer())
+            XCTAssertTrue(gpu.encode(cmd,into:output,input:input,panel:panel,fade:SIMD4(0,0,0,1),
+                                     pattern:false,frame:0,channel:channel))
+            cmd.commit(); cmd.waitUntilCompleted()
+            XCTAssertEqual(cmd.status,.completed)
+            for y in [0,540,1079] {
+                var pixel: UInt32 = 0
+                output.getBytes(&pixel,bytesPerRow:4,from:MTLRegionMake2D(960,y,1,1),mipmapLevel:0)
+                XCTAssertEqual(pixel,0xffffffff)
+            }
+        }
+    }
+}
