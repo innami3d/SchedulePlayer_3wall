@@ -61,3 +61,39 @@ extension PlaybackEngine {
         routeWalls()
     }
 }
+
+/// Only count frames the window server actually presented. Ignore stale callbacks
+/// from windows that have been closed or from an earlier playback state.
+struct WallPresentation {
+    enum Content: Equatable {
+        case idle, waiting, pattern, media
+    }
+    private(set) var generation = 0
+    private(set) var content = Content.idle
+    private var last = [Double](repeating: -.infinity, count: 3)
+
+    mutating func reset(_ state: Content = .idle) {
+        generation &+= 1
+        content = state
+        last = Array(repeating: -.infinity, count: 3)
+    }
+
+    mutating func record(_ index: Int, at time: Double, generation: Int) {
+        guard self.generation == generation, last.indices.contains(index), time > 0 else { return }
+        last[index] = max(last[index],time)
+    }
+
+    func summary(at now: Double) -> String {
+        let missing = last.indices.filter { now - last[$0] > 1 }
+        if !missing.isEmpty {
+            let names = missing.map { ["左","中央","右"][$0] }.joined(separator:"・")
+            return "表示未確認：\(names)"
+        }
+        switch content {
+        case .idle: return "3面 黒待機 · 映像の再生待ち"
+        case .waiting: return "3面 黒待機 · 素材フレーム未取得"
+        case .pattern: return "3面 パターン表示中"
+        case .media: return "3面 映像送出中"
+        }
+    }
+}

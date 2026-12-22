@@ -185,11 +185,28 @@ final class WallRenderer: ObservableObject {
     private var videoTexture: CVMetalTexture?
     private(set) var source: MTLTexture?
     private var windows: [NSWindow] = []
+    private var outputs: [WallView] = []
+    private var presentation = WallPresentation()
+    private var fallback = WallImageOutput()
+    @Published var compatibility = false {
+        didSet {
+            guard oldValue != compatibility else { return }
+            presentation.reset()
+            fallback = WallImageOutput()
+            for view in outputs {
+                view.isHidden = compatibility
+                view.superview?.layer?.contents = nil
+            }
+            if active { outputStatus = "表示切替中" }
+        }
+    }
+    @Published private(set) var outputStatus = ""
+    private var lastStatusUpdate = 0.0
     private var previews = NSHashTable<MTKView>.weakObjects()
     var active: Bool { !windows.isEmpty }
 
-    func view(_ index: Int, preview: Bool) -> MTKView {
-        let v = WallView(frame: .zero, device: gpu?.device)
+    func view(_ index: Int, preview: Bool, frame: NSRect = .zero) -> WallView {
+        let v = WallView(frame: frame, device: gpu?.device)
         v.index = index
         v.isPaused = true
         v.enableSetNeedsDisplay = false
@@ -199,28 +216,49 @@ final class WallRenderer: ObservableObject {
 
     func start(_ screens: [NSScreen]) {
         guard screens.count == 3, gpu != nil else { message = "Metal または出力先を確認してください"; return }
+        openWindows(screens.map { ($0, $0.frame) })
+    }
+
+    func openWindows(_ targets: [(NSScreen, NSRect)]) {
         close()
         multi = true
         resetMonitor()
-        for (index, screen) in screens.enumerated() {
-            let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false, screen: screen)
+        for (index, target) in targets.enumerated() {
+            let (screen, rect) = target
+            let bounds = NSRect(origin:.zero, size:rect.size)
+            let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false, screen: screen)
             window.isReleasedWhenClosed = false
             window.backgroundColor = .black
+            window.isOpaque = true
             window.ignoresMouseEvents = true
             window.hidesOnDeactivate = false
             window.level = .screenSaver
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-            window.contentView = view(index, preview: false)
-            window.setFrame(screen.frame, display: false)
+            // Keep AppKit's window backing layer separate from the Metal surface.
+            let container = NSView(frame: bounds)
+            container.wantsLayer = true
+            let surface = view(index, preview:false, frame:bounds)
+            surface.autoresizingMask = [.width, .height]
+            surface.isHidden = compatibility
+            container.addSubview(surface)
+            window.contentView = container
+            window.setFrame(rect, display:true)
+            outputs.append(surface)
             windows.append(window)
             window.orderFrontRegardless()
+            surface.syncDrawableSize()
         }
-        message = "3画面送出中"
+        message = ""
+        outputStatus = "3面の表示を確認中"
     }
 
     func close() {
+        presentation.reset()
+        fallback = WallImageOutput()
+        outputs.removeAll()
         windows.forEach { $0.close() }
         windows.removeAll()
+        outputStatus = ""
         level = 0; pattern = false
     }
 
@@ -254,7 +292,7 @@ final class WallRenderer: ObservableObject {
     }
 
     func render(_ engine: PlaybackEngine) {
-        let views = windows.compactMap { $0.contentView as? MTKView } + previews.allObjects.filter { $0.window?.isVisible == true }
+        let views = outputs + previews.allObjects.compactMap { $0 as? WallView }.filter { $0.window?.isVisible == true }
         guard !views.isEmpty else {
             if let item, let tap { item.remove(tap) }
             item = nil; tap = nil; source = nil; image = nil; videoTexture = nil
@@ -266,26 +304,65 @@ final class WallRenderer: ObservableObject {
         frame += 1
         let c = NSColor(hex: engine.videoFadeColorHex).usingColorSpace(.deviceRGB) ?? .black
         let fade = engine.videoVisible ? SIMD4(Float(c.redComponent), Float(c.greenComponent), Float(c.blueComponent), Float(engine.videoOpacity)) : .zero
-        var drawables: [CAMetalDrawable] = []
-        for view in views {
-            guard let drawable = (view.layer as? CAMetalLayer)?.nextDrawable() else { continue }
-            gpu.encode(buffer, into: drawable.texture, input: source, panel: panels[(view as? WallView)?.index ?? 0], fade: fade, pattern: pattern, frame: frame, level: level)
-            drawables.append(drawable)
+        let content: WallPresentation.Content = pattern || level > 0 ? .pattern :
+            !engine.videoVisible || engine.videoOpacity <= 0 ? .idle : source == nil ? .waiting : .media
+        if presentation.content != content { presentation.reset(content) }
+        let generation = presentation.generation
+        let images = compatibility && active ? fallback : nil
+        let copying = images?.prepare(device:gpu.device, sizes:outputs.map(\.drawableSize)) == true
+        var count = 0
+        for (slot, view) in views.enumerated() {
+            if slot < outputs.count, let images {
+                if copying {
+                    gpu.encode(buffer, into:images.textures[slot], input:source, panel:panels[slot],
+                               fade:fade, pattern:pattern, frame:frame, level:level)
+                    count += 1
+                }
+                continue
+            }
+            guard let layer = view.layer as? CAMetalLayer, let drawable = layer.nextDrawable() else { continue }
+            gpu.encode(buffer, into: drawable.texture, input: source, panel: panels[view.index], fade: fade, pattern: pattern, frame: frame, level: level)
+            if slot < outputs.count {
+                drawable.addPresentedHandler { [weak self] shown in
+                    let time = shown.presentedTime
+                    Task { @MainActor in
+                        self?.presentation.record(slot, at:time, generation:generation)
+                    }
+                }
+            }
+            buffer.present(drawable)
+            count += 1
         }
-        let complete = drawables.count >= windows.count && (0..<windows.count).allSatisfy {
-            drawables[$0].layer === windows[$0].contentView?.layer
+        let now = CACurrentMediaTime()
+        if active && now - lastStatusUpdate > 0.25 {
+            let status = (compatibility ? "互換 · " : "") + presentation.summary(at:now)
+            if outputStatus != status { outputStatus = status }
+            lastStatusUpdate = now
         }
-        if complete { drawables.forEach { buffer.present($0) } }
-        if monitor.tick(ProcessInfo.processInfo.systemUptime, missed:!complete || drawables.count != views.count) {
+        if monitor.tick(now, missed:count != views.count) {
             metrics = monitor.report + "   #\(frame)"
         }
         buffer.addCompletedHandler { [weak self, lease = FrameLease(texture: videoTexture)] cmd in
             withExtendedLifetime(lease) {}
             let duration = (cmd.gpuEndTime-cmd.gpuStartTime)*1000
             let failed = cmd.status == .error
+            let frames = copying && !failed ? images?.readImages() : nil
             Task { @MainActor in
+                if copying, let images, let self, self.fallback === images {
+                    images.busy = false
+                    if let frames, self.presentation.generation == generation {
+                        CATransaction.begin()
+                        CATransaction.setDisableActions(true)
+                        for (i, frame) in frames.enumerated() {
+                            guard let layer = self.outputs[i].superview?.layer, let frame else { continue }
+                            layer.contents = frame
+                            self.presentation.record(i, at:CACurrentMediaTime(), generation:generation)
+                        }
+                        CATransaction.commit()
+                    }
+                }
                 self?.monitor.gpuMS = duration
-                if failed {
+                if failed && self?.presentation.generation == generation {
                     self?.close()
                     self?.message = "GPU描画エラー。出力を確認してください"
                 }
@@ -294,4 +371,61 @@ final class WallRenderer: ObservableObject {
         buffer.commit()
     }
 }
-final class WallView: MTKView { var index = 0 }
+final class WallView: MTKView {
+    var index = 0
+
+    func syncDrawableSize() {
+        guard window != nil else { return }
+        let pixels = convertToBacking(bounds).size
+        if pixels.width > 0 && pixels.height > 0 && drawableSize != pixels {
+            drawableSize = pixels
+        }
+    }
+    override func layout() { super.layout(); syncDrawableSize() }
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        syncDrawableSize()
+    }
+}
+
+// A single in-flight set bounds the cost of the optional image path. The main
+// actor only changes textures after the Metal completion handler has read them.
+private final class WallImageOutput: @unchecked Sendable {
+    var busy = false
+    private(set) var textures: [MTLTexture] = []
+
+    @MainActor func prepare(device: MTLDevice, sizes: [CGSize]) -> Bool {
+        guard !busy, sizes.count == 3 else { return false }
+        if textures.count != sizes.count || zip(textures,sizes).contains(where: {
+            $0.width != Int($1.width) || $0.height != Int($1.height)
+        }) {
+            textures = sizes.compactMap { size in
+                guard size.width >= 1, size.height >= 1 else { return nil }
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,
+                    width:Int(size.width), height:Int(size.height), mipmapped:false)
+                d.storageMode = .shared
+                d.usage = .renderTarget
+                return device.makeTexture(descriptor:d)
+            }
+        }
+        busy = textures.count == 3
+        return busy
+    }
+
+    func readImages() -> [CGImage?] {
+        textures.map { texture in
+            let w = texture.width, h = texture.height
+            var data = Data(count:w*h*4)
+            data.withUnsafeMutableBytes { bytes in
+                if let address = bytes.baseAddress {
+                    texture.getBytes(address, bytesPerRow:w*4, from:MTLRegionMake2D(0,0,w,h), mipmapLevel:0)
+                }
+            }
+            guard let provider = CGDataProvider(data:data as CFData) else { return nil }
+            let info = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue:CGImageAlphaInfo.noneSkipFirst.rawValue))
+            return CGImage(width:w,height:h,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:w*4,
+                           space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:info,provider:provider,
+                           decode:nil,shouldInterpolate:false,intent:.defaultIntent)
+        }
+    }
+}

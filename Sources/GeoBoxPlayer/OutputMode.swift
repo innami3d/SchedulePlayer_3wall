@@ -34,7 +34,7 @@ extension PlaybackEngine {
     }
 
     var modeSummary: String {
-        if walls.multi { return walls.active ? "3面出力中" : "3面出力 · 送出保留" }
+        if walls.multi { return walls.active ? walls.outputStatus : "3面出力 · 送出保留" }
         guard let store, let display = store.selectedDisplay else {
             return store?.project.displayID == nil && store?.project.displayUUID == nil ?
                 "1面出力 · プレビューのみ" : "1面出力 · 未接続"
@@ -96,8 +96,8 @@ struct OutputModeSection: View {
                         Button("復旧") { engine.recoverWalls() }
                     }
                 }
-                Text(walls.active ? "3面出力中" : "送出保留 · 選択可能な画面 \(test.targets.count) 台")
-                    .foregroundStyle(walls.active ? Color.green : .orange)
+                Text(walls.active ? walls.outputStatus : "送出保留 · 選択可能な画面 \(test.targets.count) 台")
+                    .foregroundStyle(walls.outputStatus.contains("映像送出中") ? Color.green : .orange)
                 if !walls.message.isEmpty { Text(walls.message).font(.caption) }
             }
         }

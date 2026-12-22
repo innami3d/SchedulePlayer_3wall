@@ -21,6 +21,8 @@ struct WallSettings: View {
             HStack {
                 OutputModeToggle(engine:store.engine, walls:renderer)
                 Spacer()
+                Toggle("互換表示", isOn:$renderer.compatibility)
+                    .help("外部3面が黒い場合に使用。画像転送の負荷が増えます。")
                 Toggle("選択面のみ", isOn: $solo)
                 Toggle("移動グリッド", isOn: $renderer.pattern).disabled(renderer.level > 0)
                 if renderer.level > 0 { Button("単色解除") { renderer.level = 0 } }
@@ -41,6 +43,7 @@ struct WallSettings: View {
                 Button("3画面へ送出") { store.engine.routeWalls() }
                     .disabled(!renderer.multi || test.route.resolve(available: test.available) == nil || renderer.active || test.running)
                 Button("送出を閉じる") { renderer.close(); renderer.message = "3画面停止中" }.disabled(!renderer.active)
+                if renderer.active { Text(renderer.outputStatus) }
                 Text(renderer.message).foregroundStyle(.secondary)
             }
             HStack {
