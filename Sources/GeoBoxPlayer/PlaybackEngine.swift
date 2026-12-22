@@ -93,7 +93,7 @@ final class PlaybackEngine: ObservableObject {
     }
     func takeCamera() {
         guard canTake, let source = candidate, let store else { return }
-        if let uid = store.project.audioDeviceUID, !store.devices.audio.contains(where: { $0.id == uid }) {
+        if source.audioName != nil, let uid = store.project.audioDeviceUID, !store.devices.audio.contains(where: { $0.id == uid }) {
             store.error = "音声出力先が見つかりません。出力・投影を確認してください。"
             return
         }
@@ -140,8 +140,11 @@ final class PlaybackEngine: ObservableObject {
         let signal = camera?.signal
         liveSample = !blackout && signal?.ready == true ? signal?.video : nil
         let uid = store.project.audioDeviceUID
-        audioDisconnected = uid.map { id in !store.devices.audio.contains { $0.id == id } } ?? false
-        camera?.routeAudio(enabled:liveSample != nil && !audioDisconnected,uid:uid)
+        audioDisconnected = camera?.audioName != nil && (uid.map { id in !store.devices.audio.contains { $0.id == id } } ?? false)
+        if let camera {
+            let audible = camera.audioName != nil && liveSample != nil && signal?.audioReady == true && !audioDisconnected
+            camera.routeAudio(gain:audible ? camera.mix.gain : 0,uid:uid)
+        }
         videoOpacity = liveSample == nil ? 0 : 1
         output.surface?.showCamera(liveSample)
         if blackout || store.locked {
@@ -218,7 +221,10 @@ final class PlaybackEngine: ObservableObject {
         if blackout { return "黒画面・無音" }
         if let camera {
             if liveSample == nil { return "キャプチャー · " + camera.signal.description + " · 黒画面・無音" }
-            return camera.name + " ／ " + (audioDisconnected ? "音声出力先なし" : "入力音声 " + camera.audioName)
+            guard let audio = camera.audioName else { return "キャプチャー · 映像のみ（音声なし）" }
+            if audioDisconnected { return "音声出力先なし · 映像のみ" }
+            if !camera.signal.audioReady { return "音声信号待ち · 映像のみ" }
+            return "入力音声 " + audio + " · " + (camera.mix.muted ? "ミュート" : camera.mix.display)
         }
         let previewOnly = !walls.multi && videoGate.active && store?.project.displayID == nil && store?.project.displayUUID == nil
         let phase = videoState.active ? (videoMedia.ready ? videoState.phase.title : "読み込み中") : "黒画面で待機"

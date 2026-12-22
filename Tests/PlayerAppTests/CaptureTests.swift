@@ -5,11 +5,15 @@ import PlayerCore
 @testable import GeoBoxPlayer
 
 private final class TestFeed: CameraSource {
-    let name = "Test camera", audioName = "Camera audio"
+    let name = "Test camera"
+    var audioName: String? = "Camera audio"
+    @MainActor let mix = CaptureMix()
+    @MainActor init() {}
+    var volume: Float = 0
     var signal = CameraSignal()
     var audible = false
     var stopped = false
-    func routeAudio(enabled: Bool, uid: String?) { audible = enabled }
+    func routeAudio(gain: Float, uid: String?) { volume = gain; audible = gain > 0 }
     func stop() { stopped = true; audible = false }
     func refresh() throws {
         var raw: CVPixelBuffer?
@@ -57,7 +61,8 @@ final class CaptureTests: XCTestCase {
         XCTAssertFalse(b.audible)
         a.signal.audioTime -= 3
         e.tick()
-        XCTAssertFalse(a.audible || e.videoVisible)
+        XCTAssertFalse(a.audible)
+        XCTAssertTrue(e.videoVisible)
         try a.refresh(); e.tick()
         XCTAssertTrue(a.audible)
         try b.refresh(); e.takeCamera()
@@ -212,5 +217,106 @@ extension CaptureTests {
         XCTAssertGreaterThan(e.walls.presentedBatches,0)
         XCTAssertEqual(e.walls.outputStatus,"3面 映像送出中")
         XCTAssertEqual(e.walls.source?.width,64)
+    }
+}
+
+extension CaptureTests {
+    @MainActor func testVideoOnlyCaptureWithNoAudioDeviceOrSamples() throws {
+        let store = PlayerStore(restoreLastProject:false)
+        store.project.audioDeviceUID = "missing-device"
+        let e = store.engine, feed = TestFeed()
+        defer { e.controlWindowDidClose() }
+        feed.audioName = nil
+        try feed.refresh()
+        feed.signal.audioTime = -.infinity
+        e.startProject()
+        e.cue(feed)
+        XCTAssertTrue(e.canTake)
+        e.takeCamera()
+        XCTAssertTrue(e.camera === feed)
+        XCTAssertTrue(e.videoVisible)
+        XCTAssertFalse(e.audioGate.active)
+        XCTAssertEqual(feed.volume,0)
+        XCTAssertTrue(e.status.contains("音声なし"))
+        e.setBlackout(true)
+        XCTAssertFalse(e.videoVisible)
+        e.setBlackout(false)
+        XCTAssertTrue(e.videoVisible)
+        feed.signal.videoTime -= 3
+        e.tick()
+        XCTAssertFalse(e.videoVisible)
+    }
+
+    @MainActor func testCaptureFaderAndPreviewIsolation() throws {
+        let store = PlayerStore(restoreLastProject:false)
+        let e = store.engine, feed = TestFeed(), next = TestFeed()
+        defer { e.controlWindowDidClose() }
+        try feed.refresh()
+        feed.mix.decibels = -6
+        e.cue(feed)
+        e.tick()
+        XCTAssertEqual(feed.volume,0)
+        e.takeCamera()
+        XCTAssertEqual(feed.volume,0.501187,accuracy:0.00001)
+        feed.mix.decibels = -20
+        e.tick()
+        XCTAssertEqual(feed.volume,0.1,accuracy:0.00001)
+        feed.mix.muted = true
+        e.tick()
+        XCTAssertEqual(feed.volume,0)
+        XCTAssertTrue(e.videoVisible)
+        feed.mix.muted = false
+        e.tick()
+        XCTAssertEqual(feed.volume,0.1,accuracy:0.00001)
+        try next.refresh()
+        e.cue(next)
+        next.mix.decibels = -60
+        e.tick()
+        XCTAssertEqual(next.volume,0)
+        XCTAssertEqual(feed.volume,0.1,accuracy:0.00001)
+        e.takeCamera()
+        XCTAssertEqual(next.volume,0)
+        next.mix.decibels = 0
+        e.tick()
+        XCTAssertEqual(next.volume,1)
+        next.signal.audioTime -= 2
+        e.tick()
+        XCTAssertTrue(e.videoVisible)
+        XCTAssertEqual(next.volume,0)
+        try next.refresh()
+        e.tick()
+        XCTAssertEqual(next.volume,1)
+    }
+}
+
+extension CaptureTests {
+    @MainActor func testCaptureFaderFitsAtMinimumWindowWidth() async throws {
+        _ = NSApplication.shared
+        guard NSScreen.main != nil else { throw XCTSkip("No window server") }
+        let store = PlayerStore(restoreLastProject:false), feed = TestFeed()
+        let engine = store.engine
+        try feed.refresh()
+        feed.mix.decibels = -12
+        feed.signal.level = -18
+        engine.cue(feed)
+        let host = NSHostingView(rootView:CapturePane(engine:engine,store:store).environment(\.colorScheme,.dark)
+            .background(Color(red:0.075,green:0.085,blue:0.098)))
+        let window = NSWindow(contentRect:CGRect(x:0,y:0,width:680,height:490),
+                              styleMask:[.titled,.closable],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        defer { engine.controlWindowDidClose(); window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        try await Task.sleep(for:.milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        XCTAssertLessThanOrEqual(host.fittingSize.width,680)
+        XCTAssertFalse(feed.audible)
+        if let folder = ProcessInfo.processInfo.environment["PLAYER_UI_TEST_DIR"],
+           let image = host.bitmapImageRepForCachingDisplay(in:host.bounds) {
+            host.cacheDisplay(in:host.bounds,to:image)
+            let path = URL(fileURLWithPath:folder).appendingPathComponent("fader.png")
+            try image.representation(using:.png,properties:[:])?.write(to:path)
+        }
     }
 }
