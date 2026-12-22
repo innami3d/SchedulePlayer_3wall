@@ -1,0 +1,76 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>Schedule Player ｜ 操作画面の提案</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111315;color:#ebedef;font:14px -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;font-variant-numeric:tabular-nums;--line:#34383e;--mut:#a7afb8;--green:#71e0b0;--blue:#99bdff}
+body>div,header,footer,.row,nav{display:flex;align-items:center;gap:12px}header,footer{background:#1d2024;padding:16px 24px;flex-wrap:wrap}header{border-bottom:1px solid var(--line)}footer{border-top:1px solid var(--line);min-height:114px;position:sticky;bottom:0;z-index:2}b,strong{font-weight:600}small,.mut{color:var(--mut);font-size:12px;line-height:1.7}.space{flex:1}.row{flex-wrap:wrap}
+button,select{font:inherit;color:inherit;cursor:pointer;background:#2c3036;border:1px solid #41464e;border-radius:8px;padding:9px 15px;white-space:nowrap}button:hover{filter:brightness(1.25)}button:disabled{opacity:.4;cursor:default}button.primary{background:#a7c6ff;color:#101d30;border-color:transparent;font-weight:600}button.stop{color:#ffb4ac}nav{background:#111417;padding:4px;gap:4px;border-radius:10px}nav button,aside button{border-color:transparent;background:none;color:#bfc6ce}nav button.sel,aside button.sel{background:#333a44;color:white}nav button{padding:8px 22px}
+#shell{display:grid;grid-template-columns:193px 1fr;align-items:stretch;gap:0;min-height:calc(100vh - 228px)}aside{background:#191c20;border-right:1px solid var(--line);padding:25px 13px;display:flex;flex-direction:column;gap:5px}aside button{text-align:left;display:flex;align-items:center;gap:10px;padding:11px}aside small{padding:6px 10px;letter-spacing:1px}aside hr,hr{border:none;border-top:1px solid var(--line);margin:14px 0;width:100%}
+main{padding:20px 30px;min-width:0;max-width:1500px;width:100%;margin:auto}h1{font-size:23px;margin:0 0 6px}h2{font-size:16px;margin:0 0 10px}p{line-height:1.7}#demo{padding:8px 22px;background:#29261f;color:#e8cc91;font-size:12px;justify-content:center}
+.badge{font-size:12px;border:1px solid #375d50;color:var(--green);padding:5px 9px;border-radius:6px;background:#1c302a} .blue{color:var(--blue)}.green{color:var(--green)}.orange{color:#f0bd74}
+.panel{border:1px solid var(--line);background:#1b1e22;border-radius:12px;overflow:hidden;margin-top:20px}.pad{padding:21px}.event{display:grid;align-items:center;grid-template-columns:126px 1fr 114px 88px;gap:12px;border-top:1px solid var(--line);padding:11px 20px}.event.active{background:#1c2c29;box-shadow:inset 3px 0 var(--green)}.event small{display:block}.event:first-child{border:none}.event button{padding:7px 10px}
+.art{border-radius:6px;overflow:hidden;background:#08090b;position:relative}.art svg{width:100%;height:100%;display:block}.art label{position:absolute;left:12px;top:12px;background:#101316c9;color:white;font-size:11px;letter-spacing:1px;padding:5px 9px;border-radius:5px}.hero{aspect-ratio:4.49;max-height:22vh}.live{width:210px;height:67px}.cap{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(218px,1fr);gap:18px;margin-top:20px}.cap .panel{margin:0}.cam{aspect-ratio:16/9}.meter{height:7px;background:repeating-linear-gradient(90deg,transparent 0 5px,#181a1f 5px 7px),linear-gradient(90deg,#67d7ab 0 59%,#e6c17e 59% 69%,#393e43 69%);margin:7px 0;border-radius:2px}.meter.r{width:100%;background-size:7px 100%,87% 100%;background-repeat:repeat,no-repeat;background-color:#393e43}.cap select,dialog select{width:100%;margin:8px 0 12px}dialog{width:min(520px,92%);border:1px solid #4a5059;border-radius:14px;background:#20242a;color:white;padding:24px}dialog::backdrop{background:#0009}.pair{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0}.pair select{max-width:65%;margin:0}.icon{width:18px;height:18px;stroke:currentColor;stroke-width:1.65;fill:none;stroke-linejoin:round;stroke-linecap:round}.caps{font:600 11px -apple-system,sans-serif;letter-spacing:1.5px}.status{line-height:1.8}.status b{font-size:16px}.empty{display:grid;place-items:center;aspect-ratio:16/9;background:#090b0d;color:#9da5b0}.conf{padding:12px 0 0}.notice{padding:12px 15px;background:#342b20;border-radius:8px;color:#f4c589;margin-top:15px}
+@media(max-width:1050px){main{padding:20px}#shell{grid-template-columns:161px 1fr}aside{padding:20px 6px}.live{width:148px}.event{grid-template-columns:100px 1fr 75px 75px}.cap{grid-template-columns:1fr}header,footer{padding:12px 15px}nav button{padding:8px 12px}}
+@media(max-width:735px){#shell{display:block}aside{flex-direction:row;flex-wrap:wrap;padding:9px}aside small,aside hr,aside .space,.live,.event>span:nth-child(3){display:none}.event{grid-template-columns:1fr 1.5fr 70px;padding:11px}.cap{display:block}.cap .panel{margin-top:12px}footer{position:static}main{padding:12px}header nav{order:5;width:100%}nav button{flex:1}}
+</style>
+<div id="demo">操作デモ　｜　表示データはサンプルです。カメラ・音声・外部画面・Webには接続しません。</div>
+<header id="top"></header><section id="shell"><aside id="side"></aside><main id="work"></main></section><footer id="bar"></footer><dialog id="box"></dialog>
+<script>
+const $=id=>document.getElementById(id);
+const icons={calendar:'M3 5h18v16H3z M3 10h18 M8 3v4 M16 3v4 M8 14h3 M14 14h2 M8 18h3',list:'M4 6h16 M4 12h16 M4 18h16',camera:'M2 6h13v12H2z M15 10l7-4v12l-7-4z',out:'M2 4h20v13H2z M12 17v4 M8 21h8',web:'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0 M3 12h18 M12 3q-8 9 0 18q8-9 0-18',gear:'M3 7h18 M3 17h18 M8 4v6 M16 14v6'};
+const icon=k=>'<svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="'+icons[k]+'"/></svg>';
+const btn=(name,act,c='',disabled=false)=>'<button class="'+c+'" data-act="'+act+'" '+(disabled?'disabled':'')+'>'+name+'</button>';
+let tab=0, page=0, live=0, online=false, locked=false, screens=3, mapping=0, input=0, camera=0, playing=true, track=1, routes=[1,2,3], single=1;
+const inputs=['HDMIキャプチャー','USBカメラ','未接続の入力'],titles=['朝の光','水の庭','午後の森','夕景'],modes=['スケジューラ','キャプチャー'],maps=['Tatami 4K','標準3分割','カスタム'];
+const labels=['10:00 – 11:00','11:00 – 13:00','13:00 – 16:00','16:00 – 18:00'];
+function art(k,type,badge=''){
+const colors=[['#e6b986','#654a55','#ffa570'],['#6ed3cd','#16315b','#ffffdb'],['#9cb880','#183838','#ebdfab'],['#e38a69','#432a53','#ffda9b'],['#9bb8de','#22304c','#ffe5ae'],['#c87e75','#483350','#f2c5b8']][k];
+let id='g'+type+k;return '<div class="art '+type+'"><svg viewBox="0 0 900 300" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="'+id+'" x2="0" y2="1"><stop stop-color="'+colors[0]+'"/><stop offset="1" stop-color="'+colors[1]+'"/></linearGradient></defs><path fill="url(#'+id+')" d="M0 0h900v300H0z"/><circle cx="'+(k*93+180)+'" cy="105" r="42" fill="'+colors[2]+'"/>'+Array.from({length:7},(_,i)=>'<path fill="'+colors[1]+'" opacity="'+(.18+i*.10)+'" d="M0 300 '+Array.from({length:151},(_,j)=>'L'+(6*j)+' '+(140+17*i+24*Math.sin(j/14+i*.56+k)+11*Math.cos(j/7+i*.27)+2*Math.sin(j*6))).join(' ')+' V300Z"/>').join('')+(k>=4?'<path d="M180 258V134h539v124M160 134l84-44h411l84 44z" fill="#111a29"/>'+Array.from({length:11},(_,j)=>'<path fill="'+colors[2]+'" d="M'+(202+j*46)+' 154h30v65h-30z"/>').join(''):'')+'</svg>'+(badge?'<label>'+badge+'</label>':'')+'</div>'}
+function render(){
+$('top').innerHTML='<div><b>Schedule Player</b><br><small>Tatami 展示.player</small></div><i class="space"></i><nav>'+modes.map((s,i)=>btn(s,'tab'+i,i===tab?'sel':'')).join('')+'</nav><i class="space"></i>'+btn((online?'● ':'○ ')+'Web '+(online?'接続中':'未接続'),'web',online?'green':'')+btn(locked?'ロック解除':'ロック','lock',locked?'orange':'');
+const links=tab?[['camera','入力確認']]:[['calendar','今日の予定'],['list','プレイリスト']];
+$('side').innerHTML='<small>'+modes[tab]+'</small>'+links.map(([i,s],n)=>btn(icon(i)+s,'page'+n,n===page?'sel':'')).join('')+'<hr><small>共通設定</small>'+btn(icon('out')+'出力・投影','out')+btn(icon('gear')+'プロジェクト','project')+'<i class="space"></i><small>表示時刻　12:36<br>デモ用の固定時刻</small>';
+const cur=playing&&live===tab&&(!tab||camera===input),title=tab?'カメラ入力':page?'プレイリスト':'今日の予定';
+let view='<div class="row"><div><h1>'+title+'</h1><small>'+(tab?'カメラ映像と入力音声をセットで送出します。':page?'登録済みの素材と音声':'12月22日（火）　次の予定　13:00　午後の森')+'</small></div><i class="space"></i>'+(cur?'<span class="badge">送出中</span>':'<span class="blue">プレビュー中</span>')+'</div>';
+if(!cur)view+='<div class="row conf"><span class="mut">プレビューの選択だけでは送出は変わりません。</span><i class="space"></i>'+btn(tab?'この入力に切り替える':'現在の予定を送出','switch','primary',locked||!!tab&&input===2)+'</div>';
+if(tab){
+view+='<div class="cap"><div>'+(input===2?'<div class="empty">信号なし</div>':art(4+input,'cam','INPUT　／　サンプル'))+'<div class="pair"><b>'+inputs[input]+'</b><small>'+(input===2?'未接続':input?'1920 × 1080　30p':'3840 × 2160　59.94p')+'</small></div></div><div class="panel pad"><h2>入力デバイス</h2>'+select('input',inputs,input,locked)+'<hr><b>入力音声　ステレオ</b><p class="mut">'+(input===2?'入力音声なし':'映像と同じデバイスを使用')+'</p>'+(input!==2?'<div class="meter"></div><div class="meter r"></div><small>音声レベルの表示例</small>':'')+'<hr><small>切替後は予定の映像とBGMを停止します。スケジューラに戻すと現在時刻の予定から再開します。</small></div></div>';
+}else{
+if(!page)view+='<div class="panel">'+art(1,'hero','12:36　／　水の庭')+'</div>';
+view+='<div class="panel">'+titles.map((s,i)=>'<div class="event '+(i===1&&!page?'active':'')+'"><span>'+(page?'PL 0'+(i+1):labels[i])+'</span><span><b>'+s+'</b><small>4K　·　'+(i===1?'環境音あり':'素材音声')+'</small></span><span class="'+(i===1?'green':'mut')+'">'+(page?'映像':i===1?'現在の予定':i===0?'終了':'予定')+'</span>'+btn('詳細','detail'+i)+'</div>').join('')+'</div>';
+}
+if(locked)view+='<div class="notice">ロック中です。送出の変更にはロック解除が必要です。</div>';
+$('work').innerHTML=view;
+$('bar').innerHTML=(playing?art(live?4+camera:track,'live'):'<div class="art live"></div>')+'<div class="status"><div class="caps '+(playing?'green':'orange')+'">'+(playing?'●　送出中　／　'+modes[live]:'■　黒画面・無音')+'</div><b>'+(playing?live?inputs[camera]:titles[track]:'待機中')+'</b><br><small>'+(playing?live?'音声　カメラ入力':'音声　スケジューラ':'映像・音声を停止')+'</small></div><i class="space"></i>'+btn(screens+'面出力　'+(screens===3?maps[mapping]:'画面 '+single),'out')+btn(playing?'黒画面にする':'送出を再開','pause',playing?'stop':'primary',locked);
+}
+function select(id,items,n,disabled=false){return '<select aria-label="'+id+'" id="'+id+'" '+(disabled?'disabled':'')+'>'+items.map((v,i)=>'<option value="'+i+'" '+(i===n?'selected':'')+'>'+v+'</option>').join('')+'</select>'}
+function modal(title,body,act='',label='適用'){
+$('box').innerHTML='<h2>'+title+'</h2>'+body+'<hr><div class="row"><i class="space"></i>'+btn(act?'キャンセル':'閉じる','close')+(act?btn(label,act,'primary',locked):'')+'</div>';
+if(!$('box').open)$('box').showModal()
+}
+function out(n=screens){
+const targets=['画面 1','画面 2','画面 3'];
+modal('出力・投影','<p class="mut">入力モード共通　／　操作画面は出力先から除外</p><nav>'+btn('1面','one',n===1?'sel':'')+btn('3面','three',n===3?'sel':'')+'</nav>'+(n===3?['左','中央','右'].map((v,i)=>'<div class="pair">'+v+select('r'+i,targets,routes[i]-1)+'</div>').join('')+'<hr>映像マッピング'+select('map',maps,mapping)+'<small id="hint">'+mapHint(mapping)+'</small>':'<div class="pair">出力先'+select('single',targets,single-1)+'</div>')+'<p id="warning" class="orange"></p>','set'+n,'出力に適用')
+}
+function mapHint(n){return ['上下653 pxを除外　／　重なり各357 px','4K全体を均等分割　／　重なりなし','位置・倍率・格子・ブレンドの詳細編集は既存の映像マッピング画面を使用'][n]}
+document.onchange=e=>{if(e.target.id==='input'){input=+e.target.value;render()}if(e.target.id==='map')$('hint').textContent=mapHint(+e.target.value)};
+document.onclick=e=>{
+const a=e.target.closest('button')?.dataset.act;if(!a)return;
+if(a==='close')return $('box').close();
+if(a==='web')return modal('Web接続','<p>リモート操作　'+(online?'接続中':'未接続')+'</p><small>デモ用の接続状態を切り替えます。映像と音声は継続します。</small>','connect',online?'切断':'接続');
+if(a==='out'||a==='one'||a==='three')return out(a==='one'?1:a==='three'?3:screens);
+if(a==='project')return modal('プロジェクト','<p>Tatami 展示.player</p><small>ここに開く・保存・素材規格・起動設定を集約します。デモではファイルを変更しません。</small>');
+if(a.startsWith('detail')){const i=+a.slice(-1);return modal(titles[i],art(i,'hero')+'<p>'+labels[i]+'　／　繰り返し再生</p><small>フェードイン 2秒　／　フェードアウト 2秒<br>予定や素材の編集は既存機能を使用します。</small>')}
+if(a==='switch')return modal('送出の切り替え','<p>'+(playing?live?inputs[camera]:titles[track]:'黒画面')+'　→　<b>'+(tab?inputs[input]:titles[1])+'</b></p><p>'+(tab?'映像と音声を選択したカメラ入力に切り替えます。予定の映像・BGMは送出しません。':'カメラの映像・音声を停止し、12:36 時点の予定と音声を再開します。')+'</p><small>'+screens+'面出力の設定は維持します。</small>','take','切り替える');
+if(a==='pause')return modal(playing?'黒画面にしますか？':'送出を再開しますか？','<p>'+(playing?'投影画面を開いたまま黒画面・無音にします。':'直前の入力モードで映像・音声を再開します。')+'</p>','toggle',playing?'黒画面にする':'再開');
+if(a.startsWith('tab')){tab=+a.slice(-1);page=0}
+if(a.startsWith('page'))page=+a.slice(-1);
+if(a==='lock')locked=!locked;
+if(a==='connect')online=!online;
+if(a==='take'){live=tab;if(tab)camera=input;playing=true}
+if(a==='toggle')playing=!playing;
+if(a==='set3'){const r=[0,1,2].map(i=>1+Number($('r'+i).value));if(new Set(r).size<3){$('warning').textContent='別々の画面を割り当ててください。';return}routes=r;mapping=+$('map').value;screens=3}
+if(a==='set1'){single=1+Number($('single').value);screens=1}
+$('box').close();render();
+};
+render()
+</script></html>
