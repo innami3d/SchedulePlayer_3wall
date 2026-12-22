@@ -24,3 +24,16 @@ final class WallTests: XCTestCase {
         XCTAssertLessThan(greens[1],greens[2])
     }
 }
+
+extension WallTests {
+    func testMapping() {
+        var p = Panel.thirds()[1]
+        XCTAssertTrue(Panel.validCrop(p.crop))
+        p.output = CGRect(x: -0.1, y: 0.2, width: 0.8, height: 0.5)
+        XCTAssertEqual(p.vertices[0].x, -0.1, accuracy: 0.00001)
+        XCTAssertEqual(p.vertices[0].z, 1/3.0, accuracy: 0.00001)
+        XCTAssertEqual(p.vertices[4].y, 0.7, accuracy: 0.00001)
+        p.crop.origin.x = 0.9
+        XCTAssertFalse(Panel.validCrop(p.crop))
+    }
+}

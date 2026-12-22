@@ -1,16 +1,23 @@
 import AVFoundation
+
+// Retain the immutable CoreVideo wrapper until Metal finishes reading the frame.
+private struct FrameLease: @unchecked Sendable { let texture: CVMetalTexture? }
 import MetalKit
 import SwiftUI
 
 struct Panel: Codable, Equatable {
     var crop: CGRect
+    var output = CGRect(x: 0, y: 0, width: 1, height: 1)
+    static func validCrop(_ r: CGRect) -> Bool {
+        r.width > 0 && r.height > 0 && r.minX >= 0 && r.minY >= 0 && r.maxX <= 1.0000001 && r.maxY <= 1.0000001
+    }
     static func thirds() -> [Panel] {
         (0..<3).map { Panel(crop: CGRect(x: CGFloat($0)/3, y: 0, width: 1.0/3, height: 1)) }
     }
     var vertices: [SIMD4<Float>] {
         let points: [(CGFloat,CGFloat)] = [(0,0),(1,0),(0,1),(1,0),(1,1),(0,1)]
         return points.map { x,y in
-            SIMD4(Float(x), Float(y), Float(crop.minX + CGFloat(x)*crop.width), Float(crop.minY + CGFloat(y)*crop.height))
+            SIMD4(Float(output.minX + x*output.width), Float(output.minY + y*output.height), Float(crop.minX + CGFloat(x)*crop.width), Float(crop.minY + CGFloat(y)*crop.height))
         }
     }
 }
@@ -179,7 +186,7 @@ final class WallRenderer: ObservableObject {
             drawables.append(drawable)
         }
         drawables.forEach { buffer.present($0) }
-        buffer.addCompletedHandler { [videoTexture] _ in withExtendedLifetime(videoTexture) {} }
+        buffer.addCompletedHandler { [lease = FrameLease(texture: videoTexture)] _ in withExtendedLifetime(lease) {} }
         buffer.commit()
     }
 }
