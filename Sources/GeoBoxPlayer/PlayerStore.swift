@@ -31,7 +31,7 @@ final class PlayerStore: ObservableObject {
     var hasItemSelection: Bool { selection == .track ? selectedTrack != nil : selectedPlaylist != nil }
     private static let projectType = UTType(filenameExtension: "player", conformingTo: .json)
         ?? UTType(exportedAs: "jp.namipi.geobox-player.project", conformingTo: .json)
-    private let recentProjectKey = "GeoBoxPlayer.lastProjectPath"
+    private let recentProjectKey = "SchedulePlayerDev.lastProjectPath"
     private let remembersProject: Bool
 
     init(restoreLastProject: Bool = true) {

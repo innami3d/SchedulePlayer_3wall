@@ -69,7 +69,7 @@ final class RemoteLink: ObservableObject {
     @Published private(set) var automatic: Bool
     @Published private(set) var saveFailed = false
 
-    init(vault: RemoteVault = RemoteVault(), defaults: UserDefaults = .standard) {
+    init(vault: RemoteVault = RemoteVault(), defaults: UserDefaults = UserDefaults(suiteName: "jp.namipi.SchedulePlayerDev")!) {
         self.vault = vault
         self.defaults = defaults
         registered = defaults.bool(forKey: "remoteRegistered")

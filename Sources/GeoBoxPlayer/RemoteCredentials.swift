@@ -9,7 +9,7 @@ struct RemoteCredentials: Codable, Equatable, Sendable {
 
 actor RemoteVault {
     private let service: String
-    init(service: String = "jp.namipi.GeoBoxPlayer.WebRemote") {
+    init(service: String = "jp.namipi.SchedulePlayerDev.WebRemote") {
         self.service = service
     }
     private var query: [String: Any] {

@@ -7,7 +7,7 @@ struct GeoBoxPlayerApp: App {
     @StateObject private var store = PlayerStore()
     @StateObject private var remote = RemoteLink()
     var body: some Scene {
-        Window("GeoBox Player", id: "workspace") {
+        Window("Schedule Player Dev", id: "workspace") {
             WorkspaceView(store: store, engine: store.engine, library: store.library, remote: remote)
                 .frame(minWidth: 1000, minHeight: 700)
                 .onAppear { delegate.store = store; delegate.remote = remote; remote.startOnce(store) }
