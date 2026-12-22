@@ -75,10 +75,23 @@ final class PlaybackEngine: ObservableObject {
     private var appliedDisplay: UInt32?
     private var appliedRate: Double?
     private var shuttingDown = false
+    let walls = WallRenderer()
+    func routeWalls() {
+        guard store?.locked == false, !displayTest.running else { return }
+        let targets = displayTest.candidates(controlWindow)
+        guard let ids = displayTest.route.resolve(available: Set(targets.map(\.id))) else {
+            walls.message = "操作・調整ウィンドウを出力先から移動して再検出してください"
+            return
+        }
+        output.close()
+        store?.devices.restoreModes()
+        appliedDisplay = nil; appliedRate = nil
+        walls.start(ids.compactMap { id in targets.first { $0.id == id }?.screen })
+    }
     let displayTest = DisplayTest()
     private(set) weak var controlWindow: NSWindow?
     private var controlWindowClosed = false
-    var hasVideoOutput: Bool { output.displayID != nil }
+    var hasVideoOutput: Bool { walls.active || output.displayID != nil }
     func attachControlWindow(_ window: NSWindow) {
         controlWindow = window; controlWindowClosed = false
     }
@@ -91,6 +104,7 @@ final class PlaybackEngine: ObservableObject {
     }
     func controlWindowDidClose() {
         displayTest.stop()
+        walls.close()
         controlWindowClosed = true; shuttingDown = true
         timer?.invalidate(); timer = nil
         stopImmediately(releaseOutput: true)
@@ -104,7 +118,7 @@ final class PlaybackEngine: ObservableObject {
         store?.project.playlist(videoState.playlistID)?.playbackSettings.fadeColorHex ?? "#000000"
     }
     var status: String {
-        let previewOnly = videoGate.active && store?.project.displayID == nil && store?.project.displayUUID == nil
+        let previewOnly = !walls.multi && videoGate.active && store?.project.displayID == nil && store?.project.displayUUID == nil
         let phase = videoState.active ? (videoMedia.ready ? videoState.phase.title : "読み込み中") : "黒画面で待機"
         let videoStatus = previewOnly ? "プレビューのみ（\(phase)）" : (videoDisconnected ? "機器の再接続待ち" : phase)
         return "映像：\(videoStatus) ／ 音声：\(audioStatus)"
@@ -245,6 +259,7 @@ final class PlaybackEngine: ObservableObject {
     private func openVideo() throws {
         if displayTest.running { displayTest.stop("映像再生の開始によりテストを停止しました。") }
         guard let store else { return }
+        if walls.multi { return }
         guard let id = store.selectedDisplay?.id else {
             output.close(); store.devices.restoreModes(); appliedDisplay = nil; appliedRate = nil
             if store.project.displayID != nil || store.project.displayUUID != nil { throw OutputDevices.DeviceError.missingDisplay }
@@ -391,6 +406,7 @@ final class PlaybackEngine: ObservableObject {
         audioMedia.applyVolume(audioVolume, envelope: audioGate.active ? audioGate.envelope.value(at: now) * audioGain : 0)
         output.surface?.update(player: videoMedia.player, image: videoMedia.image, opacity: videoOpacity,
                                color: NSColor(hex: videoFadeColorHex), visible: videoVisible)
+        walls.render(self)
         if now - lastDeviceCheck > 2 {
             lastDeviceCheck = now; store.devices.refresh()
             store.library.refreshIfChanged(project: project, directory: store.directory)
@@ -444,7 +460,7 @@ final class PlaybackEngine: ObservableObject {
     func reconnectDevices() {
         guard !controlWindowClosed, let store else { return }
         // Keep the selected display covered in black even between scheduled playbacks.
-        if !shuttingDown {
+        if walls.multi { videoDisconnected = !walls.active } else if !shuttingDown {
             if store.selectedDisplay == nil {
                 if output.displayID != nil {
                     output.close(); store.devices.restoreModes()

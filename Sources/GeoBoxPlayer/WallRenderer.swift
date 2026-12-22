@@ -1,0 +1,186 @@
+import AVFoundation
+import MetalKit
+import SwiftUI
+
+struct Panel: Codable, Equatable {
+    var crop: CGRect
+    static func thirds() -> [Panel] {
+        (0..<3).map { Panel(crop: CGRect(x: CGFloat($0)/3, y: 0, width: 1.0/3, height: 1)) }
+    }
+    var vertices: [SIMD4<Float>] {
+        let points: [(CGFloat,CGFloat)] = [(0,0),(1,0),(0,1),(1,0),(1,1),(0,1)]
+        return points.map { x,y in
+            SIMD4(Float(x), Float(y), Float(crop.minX + CGFloat(x)*crop.width), Float(crop.minY + CGFloat(y)*crop.height))
+        }
+    }
+}
+
+final class WallGPU {
+    let device: MTLDevice
+    let queue: MTLCommandQueue
+    let pipeline: MTLRenderPipelineState
+    let blank: MTLTexture
+    var cache: CVMetalTextureCache?
+    init?() {
+        guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue(),
+              let t = d.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 1, height: 1, mipmapped: false)) else { return nil }
+        device = d; queue = q; blank = t
+        var pixel: UInt32 = 0
+        t.replace(region: MTLRegionMake2D(0,0,1,1), mipmapLevel: 0, withBytes: &pixel, bytesPerRow: 4)
+        do {
+            let lib = try d.makeLibrary(source: Self.shader, options: nil)
+            let p = MTLRenderPipelineDescriptor()
+            p.vertexFunction = lib.makeFunction(name: "project")
+            p.fragmentFunction = lib.makeFunction(name: "shade")
+            p.colorAttachments[0].pixelFormat = .bgra8Unorm
+            pipeline = try d.makeRenderPipelineState(descriptor: p)
+        } catch { NSLog("Metal: %@", error.localizedDescription); return nil }
+        guard CVMetalTextureCacheCreate(nil, nil, d, nil, &cache) == kCVReturnSuccess else { return nil }
+    }
+
+    static let shader = """
+    #include <metal_stdlib>
+    using namespace metal;
+    struct V { float4 pos [[position]]; float2 uv; float2 local; };
+    vertex V project(uint i [[vertex_id]], constant float4 *points [[buffer(0)]]) {
+        float4 p = points[i];
+        return { float4(2*p.x-1, 1-2*p.y, 0, 1), p.zw, p.xy };
+    }
+    fragment float4 shade(V v [[stage_in]], texture2d<float> src [[texture(0)]], constant float4 *a [[buffer(0)]]) {
+        constexpr sampler s(filter::linear, address::clamp_to_edge);
+        float3 rgb = mix(a[0].rgb, src.sample(s,v.uv).rgb, a[0].w);
+        if (a[1].x > 0) {
+            float2 grid = fract(v.uv * float2(48,9));
+            float line = step(abs(v.uv.x - fract(a[1].y / 360)), .003);
+            rgb = float3(.12 + .65 * float(min(grid.x,grid.y)<.035), v.uv.x, v.uv.y) + line;
+            float2 digit = (v.local - float2(.32,.42)) * float2(16,7);
+            if (all(digit>=0) && digit.x<6 && digit.y<1) {
+                int bits[10] = { 31599, 11415, 29671, 29647, 23497, 31183, 31215, 29257, 31727, 31695 };
+                int n = int(a[1].y / pow(10.0f, 5.0f-floor(digit.x))) % 10;
+                int k = int(fract(digit.x)*4);
+                int b = 14 - int(digit.y*5)*3 - min(k,2);
+                rgb = float3(k<3 && (bits[n] & (1<<b)) ? 1.0 : 0.0);
+            }
+        }
+        return float4(rgb,1);
+    }
+    """
+
+    func encode(_ buffer: MTLCommandBuffer, into texture: MTLTexture, input: MTLTexture?,
+                panel: Panel, fade: SIMD4<Float>, pattern: Bool, frame: Int) {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,1)
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        encoder.setRenderPipelineState(pipeline)
+        let vertices = panel.vertices
+        encoder.setVertexBytes(vertices, length: vertices.count * 16, index: 0)
+        let args = [fade, SIMD4<Float>(pattern ? 1 : 0, Float(frame % 1000000), 0, 0)]
+        encoder.setFragmentBytes(args, length: args.count * 16, index: 0)
+        encoder.setFragmentTexture(input ?? blank, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count)
+        encoder.endEncoding()
+    }
+}
+
+@MainActor
+final class WallRenderer: ObservableObject {
+    @Published var panels = Panel.thirds()
+    @Published var pattern = false
+    @Published var message = ""
+    @Published private(set) var multi = false
+    @Published private(set) var frame = 0
+    lazy var gpu = WallGPU()
+    private weak var item: AVPlayerItem?
+    private var tap: AVPlayerItemVideoOutput?
+    private weak var image: NSImage?
+    private var videoTexture: CVMetalTexture?
+    private var source: MTLTexture?
+    private var windows: [NSWindow] = []
+    private var previews = NSHashTable<MTKView>.weakObjects()
+    var active: Bool { !windows.isEmpty }
+
+    func view(_ index: Int, preview: Bool) -> MTKView {
+        let v = WallView(frame: .zero, device: gpu?.device)
+        v.index = index
+        v.isPaused = true
+        v.enableSetNeedsDisplay = false
+        if preview { previews.add(v) }
+        return v
+    }
+
+    func start(_ screens: [NSScreen]) {
+        guard screens.count == 3, gpu != nil else { message = "Metal または出力先を確認してください"; return }
+        close()
+        multi = true
+        for (index, screen) in screens.enumerated() {
+            let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false, screen: screen)
+            window.isReleasedWhenClosed = false
+            window.backgroundColor = .black
+            window.ignoresMouseEvents = true
+            window.hidesOnDeactivate = false
+            window.level = .screenSaver
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            window.contentView = view(index, preview: false)
+            window.setFrame(screen.frame, display: false)
+            windows.append(window)
+            window.orderFrontRegardless()
+        }
+        message = "3画面送出中"
+    }
+
+    func close() {
+        windows.forEach { $0.close() }
+        windows.removeAll()
+        pattern = false
+    }
+
+    func single() { close(); multi = false; message = "" }
+
+    private func updateSource(_ media: LaneMedia, gpu: WallGPU) {
+        let current = media.player.currentItem
+        if current !== item || media.image !== image || (current == nil && media.image == nil && source != nil) {
+            if let item, let tap { item.remove(tap) }
+            item = current; image = media.image; tap = nil; source = nil; videoTexture = nil
+            if let current {
+                let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+                    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                    kCVPixelBufferMetalCompatibilityKey as String: true])
+                current.add(output); tap = output
+            } else if let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                source = try? MTKTextureLoader(device: gpu.device).newTexture(cgImage: cg, options: [.SRGB:false])
+            }
+        }
+        guard let tap, let cache = gpu.cache else { return }
+        let time = media.player.currentTime()
+        guard tap.hasNewPixelBuffer(forItemTime: time),
+              let pixel = tap.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { return }
+        var texture: CVMetalTexture?
+        if CVMetalTextureCacheCreateTextureFromImage(nil, cache, pixel, nil, .bgra8Unorm,
+            CVPixelBufferGetWidth(pixel), CVPixelBufferGetHeight(pixel), 0, &texture) == kCVReturnSuccess, let texture {
+            videoTexture = texture
+            source = CVMetalTextureGetTexture(texture)
+        }
+    }
+
+    func render(_ engine: PlaybackEngine) {
+        let views = windows.compactMap { $0.contentView as? MTKView } + previews.allObjects.filter { $0.window?.isVisible == true }
+        guard !views.isEmpty, let gpu, let buffer = gpu.queue.makeCommandBuffer() else { return }
+        updateSource(engine.videoMedia, gpu: gpu)
+        frame += 1
+        let c = NSColor(hex: engine.videoFadeColorHex).usingColorSpace(.deviceRGB) ?? .black
+        let fade = engine.videoVisible ? SIMD4(Float(c.redComponent), Float(c.greenComponent), Float(c.blueComponent), Float(engine.videoOpacity)) : .zero
+        var drawables: [CAMetalDrawable] = []
+        for view in views {
+            guard let drawable = (view.layer as? CAMetalLayer)?.nextDrawable() else { continue }
+            gpu.encode(buffer, into: drawable.texture, input: source, panel: panels[(view as? WallView)?.index ?? 0], fade: fade, pattern: pattern, frame: frame)
+            drawables.append(drawable)
+        }
+        drawables.forEach { buffer.present($0) }
+        buffer.addCompletedHandler { [videoTexture] _ in withExtendedLifetime(videoTexture) {} }
+        buffer.commit()
+    }
+}
+final class WallView: MTKView { var index = 0 }

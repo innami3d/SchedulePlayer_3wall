@@ -1,0 +1,26 @@
+import XCTest
+import Metal
+@testable import GeoBoxPlayer
+
+final class WallTests: XCTestCase {
+    func testGPU() throws {
+        let gpu = try XCTUnwrap(WallGPU())
+        let cmd = try XCTUnwrap(gpu.queue.makeCommandBuffer())
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 64, height: 32, mipmapped: false)
+        desc.usage = .renderTarget
+        let outputs = try Panel.thirds().map { panel in
+            let target = try XCTUnwrap(gpu.device.makeTexture(descriptor: desc))
+            gpu.encode(cmd, into: target, input: nil, panel: panel, fade: .zero, pattern: true, frame: 42)
+            return target
+        }
+        cmd.commit(); cmd.waitUntilCompleted()
+        XCTAssertEqual(cmd.status, .completed)
+        let greens = outputs.map { t -> UInt8 in
+            var pixel = [UInt8](repeating: 0, count: 4)
+            t.getBytes(&pixel, bytesPerRow: 4, from: MTLRegionMake2D(30,8,1,1), mipmapLevel: 0)
+            return pixel[1]
+        }
+        XCTAssertLessThan(greens[0],greens[1])
+        XCTAssertLessThan(greens[1],greens[2])
+    }
+}

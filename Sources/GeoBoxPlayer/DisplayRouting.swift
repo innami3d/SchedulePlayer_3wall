@@ -43,10 +43,11 @@ final class DisplayTest: ObservableObject {
     private var windows: [NSWindow] = []
     var available: Set<CGDirectDisplayID> { Set(targets.map(\.id)) }
 
-    private func candidates(_ control: NSWindow?) -> [Target] {
+    func candidates(_ control: NSWindow?) -> [Target] {
         guard let control, control.screen != nil, control.isVisible else { return [] }
         return NSScreen.screens.compactMap { screen in
             guard screen != control.screen,
+                  !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) && $0.frame.intersects(screen.frame) }),
                   let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32,
                   DisplayRoute.eligible(frame: screen.frame, control: control.frame,
                                         sheet: control.attachedSheet?.frame,

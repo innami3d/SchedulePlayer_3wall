@@ -4,6 +4,7 @@ import AppKit
 @main
 struct GeoBoxPlayerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @Environment(\.openWindow) private var openWindow
     @State private var showTest = false
     @StateObject private var store = PlayerStore()
     @StateObject private var remote = RemoteLink()
@@ -43,6 +44,7 @@ struct GeoBoxPlayerApp: App {
                 Text(remote.status)
             }
             CommandMenu("再生") {
+                Button("映像マッピング…") { openWindow(id: "mapping") }.disabled(store.locked)
                 Button("3画面の出力テスト…") { showTest = true }.disabled(store.locked || showTest)
                 Divider()
                 Button("出力開始") { store.engine.startProject() }.disabled(store.locked)
@@ -51,6 +53,9 @@ struct GeoBoxPlayerApp: App {
                 Button(store.locked ? "画面ロックを解除" : "画面をロック") { store.locked.toggle() }
             }
         }
+        Window("映像マッピング", id: "mapping") {
+            WallSettings(store: store, renderer: store.engine.walls, test: store.engine.displayTest)
+        }.defaultSize(width: 980, height: 650)
     }
 }
 
