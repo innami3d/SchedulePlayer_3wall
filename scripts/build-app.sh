@@ -27,10 +27,11 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 <key>NSHighResolutionCapable</key><true/>
 <key>NSCameraUsageDescription</key><string>キャプチャーのプレビューと投影に選択したカメラの映像を使用します。</string>
 <key>NSMicrophoneUsageDescription</key><string>キャプチャー映像と一緒にカメラの入力音声を送出します。</string>
-<key>NSCameraUseContinuityCameraDeviceType</key><true>
+<key>NSCameraUseContinuityCameraDeviceType</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
+plutil -lint "$APP_DIR/Contents/Info.plist"
 codesign --force --sign - --identifier jp.namipi.SchedulePlayerDev "$APP_DIR"
 codesign --verify --deep --strict "$APP_DIR"
 touch "$APP_DIR"

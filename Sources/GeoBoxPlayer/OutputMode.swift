@@ -47,10 +47,20 @@ extension PlaybackEngine {
 struct OutputModeToggle: View {
     let engine: PlaybackEngine
     @ObservedObject var walls: WallRenderer
+    @State private var confirm = false
     var body: some View {
-        Toggle(isOn: Binding(get: { walls.multi }, set: { engine.setThreeWalls($0) })) {
-            Text(walls.multi ? "3面出力" : "1面出力").bold()
-        }.toggleStyle(.switch).accessibilityLabel("3面出力")
+        Picker("送出画面",selection:Binding(get:{ walls.multi },set:{ value in
+            if value != walls.multi { confirm = true }
+        })) {
+            Text("1面").tag(false)
+            Text("3面").tag(true)
+        }.pickerStyle(.segmented).frame(maxWidth:250)
+        .alert(walls.multi ? "1面出力に切り替えますか？" : "3面出力に切り替えますか？",isPresented:$confirm) {
+            Button("キャンセル",role:.cancel) {}
+            Button("切り替える") { engine.setThreeWalls(!walls.multi) }
+        } message: {
+            Text("現在の出力画面が閉じます。入力と音声は継続します。")
+        }
     }
 }
 
@@ -80,10 +90,11 @@ struct OutputModeSection: View {
     @ObservedObject var walls: WallRenderer
     @ObservedObject var test: DisplayTest
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         Section("映像出力モード") {
             OutputModeToggle(engine: engine, walls: walls)
-            Text("オフは1面、オンは左・中央・右の3面。切り替えると現在の映像出力先が変わります。")
+            Text("入力モード共通。3面では左・中央・右の順に投影先を指定します。")
                 .font(.caption).foregroundStyle(.secondary)
             if walls.multi {
                 WallRoutes(test: test, walls: walls)
@@ -91,7 +102,8 @@ struct OutputModeSection: View {
                     Button("再検出") { test.refresh(engine.controlWindow) }.disabled(walls.active || test.running)
                     Button("3面に送出") { engine.routeWalls() }.buttonStyle(.borderedProminent)
                         .disabled(walls.active || test.running || test.route.resolve(available:test.available) == nil)
-                    Button("映像マッピング…") { openWindow(id:"mapping") }
+                    Button("映像マッピング…") { dismiss(); openWindow(id:"mapping") }
+                    if walls.active { Button("送出を閉じる") { walls.close() } }
                     if !walls.active && walls.expected != nil {
                         Button("復旧") { engine.recoverWalls() }
                     }

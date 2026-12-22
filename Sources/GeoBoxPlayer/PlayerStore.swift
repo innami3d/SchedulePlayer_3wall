@@ -14,7 +14,7 @@ final class PlayerStore: ObservableObject {
     @Published var selectedTrackID: UUID?
     @Published var showingProject = true
     @Published var showingScheduler = false
-    @Published var message = "プロジェクト設定で出力先を選択してください。"
+    @Published var message = "「出力・投影」で出力先を選択してください。"
     @Published var error: String?
     @Published private(set) var undoStack: [PlayerProject] = []
     private var redoStack: [PlayerProject] = []
@@ -262,7 +262,7 @@ final class PlayerStore: ObservableObject {
     func prepareMedia() { library.prepare(project: project, directory: directory) }
     func newProject() {
         guard !locked, confirmDiscard() else { return }
-        engine.releaseCapture(); engine.setBlackout(false); engine.stopImmediately(releaseOutput: false); project = PlayerProject(); fileURL = nil; isDirty = false
+        engine.prepareProjectChange(); project = PlayerProject(); fileURL = nil; isDirty = false
         engine.restoreProjectPanels(nil)
         undoStack.removeAll(); redoStack.removeAll(); selectedPlaylistID = nil; selectedTrackID = nil
         showingScheduler = false; showingProject = true; prepareMedia(); engine.resetSchedule()
@@ -282,7 +282,7 @@ final class PlayerStore: ObservableObject {
         do {
             var next = try PlayerProject.decode(Data(contentsOf: url))
             next.name = url.deletingPathExtension().lastPathComponent
-            engine.releaseCapture(); engine.setBlackout(false); engine.stopImmediately(releaseOutput: false); project = next; fileURL = url; isDirty = false
+            engine.prepareProjectChange(); project = next; fileURL = url; isDirty = false
             engine.restoreProjectPanels(next.wallMapping)
             undoStack.removeAll(); redoStack.removeAll(); selectedPlaylistID = nil; selectedTrackID = nil
             showingScheduler = false; showingProject = true; prepareMedia(); engine.resetSchedule(reconcile: true)

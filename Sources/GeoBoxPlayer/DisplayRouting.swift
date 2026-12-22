@@ -64,7 +64,7 @@ final class DisplayTest: ObservableObject {
     }
 
     func start(_ engine: PlaybackEngine) {
-        guard !running, !engine.videoGate.active, !engine.hasVideoOutput else {
+        guard !running, engine.schedulerSelected, !engine.videoGate.active, !engine.hasVideoOutput else {
             message = "映像出力を終了してから再試行してください。"
             return
         }

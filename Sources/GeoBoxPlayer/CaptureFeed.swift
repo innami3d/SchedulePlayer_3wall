@@ -104,11 +104,11 @@ final class CaptureFeed: NSObject, CameraSource, AVCaptureVideoDataOutputSampleB
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
-        guard sampleBuffer.isValid, CMSampleBufferDataIsReady(sampleBuffer) else { return }
+        guard sampleBuffer.isValid, CMSampleBufferDataIsReady(sampleBuffer), sampleBuffer.numSamples > 0 else { return }
         let now = CACurrentMediaTime()
         if output is AVCaptureVideoDataOutput {
             guard sampleBuffer.imageBuffer != nil else { return }
-            if let list = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary:true) {
+            if let list = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary:true), CFArrayGetCount(list) > 0 {
                 let dict = unsafeBitCast(CFArrayGetValueAtIndex(list,0),to:CFMutableDictionary.self)
                 CFDictionarySetValue(dict,Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
                                      Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())

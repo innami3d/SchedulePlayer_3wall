@@ -49,18 +49,14 @@ struct GeoBoxPlayerApp: App {
                 Button("やり直す") { store.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(store.locked)
             }
             CommandMenu("Web操作") {
-                Button("接続設定…") { remote.configure(store) }
-                Button("保存した設定で再接続") { remote.resume(store) }.disabled(remote.enabled || !remote.registered)
-                Button("切断（自動接続を停止）") { remote.pause() }.disabled(!remote.enabled && !remote.automatic)
-                Button("接続情報を削除…") { remote.forget() }
-                if remote.saveFailed { Text("キー保存失敗・今回のみ接続") }
+                WebMenuItems(store:store,remote:remote)
                 Text(remote.status)
             }
             CommandMenu("再生") {
                 Button("映像マッピング…") { openWindow(id: "mapping") }.disabled(store.locked)
-                Button("3画面の出力テスト…") { showTest = true }.disabled(store.locked || showTest || store.engine.walls.active)
+                Button("3画面の出力テスト…") { showTest = true }.disabled(store.locked || showTest || !store.engine.schedulerSelected || store.engine.walls.active)
                 Divider()
-                Button("出力開始") { store.engine.startProject() }.disabled(store.locked)
+                Button("出力開始") { store.engine.startProject() }.disabled(store.locked || !store.engine.schedulerSelected)
                 Button("出力終了") { store.engine.endProject() }.disabled(store.locked)
                 Divider()
                 Button(store.locked ? "画面ロックを解除" : "画面をロック") { store.locked.toggle() }

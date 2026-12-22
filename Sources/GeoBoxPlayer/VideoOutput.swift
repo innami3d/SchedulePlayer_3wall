@@ -53,7 +53,7 @@ final class VideoSurface: NSView {
     }
     func update(player: AVPlayer, image: NSImage?, opacity: Double, color: NSColor, visible: Bool) {
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        if lastSample != nil { showCamera(nil) }
+        if !captureLayer.isHidden || lastSample != nil { showCamera(nil) }
         mediaLayer.isHidden = false
         layer?.backgroundColor = (visible ? color : NSColor.black).cgColor
         if playerLayer.player !== player { playerLayer.player = player }

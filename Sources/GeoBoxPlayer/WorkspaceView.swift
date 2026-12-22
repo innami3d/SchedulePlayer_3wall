@@ -8,113 +8,179 @@ struct WorkspaceView: View {
     @ObservedObject var engine: PlaybackEngine
     @ObservedObject var library: MediaLibrary
     @ObservedObject var remote: RemoteLink
+    @State var capture = false
+    @State private var settings: SettingsPage?
+    @State private var confirmReturn = false
+    @State private var confirmBlack = false
+    @State private var expandLists = true
+    @State private var showTest = false
+    private enum SettingsPage: String, Identifiable {
+        case output, project
+        var id: String { rawValue }
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing:0) {
+            header
+            Divider()
             HSplitView {
-                sidebar.frame(minWidth: 220, idealWidth: 240, maxWidth: 300)
-                ScrollView {
-                    if store.showingScheduler {
-                        SchedulerSettingsView(store: store)
-                    } else if store.showingProject || store.selectedPlaylist == nil {
-                        ProjectSettingsView(store: store, devices: store.devices, walls: engine.walls)
-                    } else {
-                        PlaylistEditor(store: store, engine: engine, library: library)
+                sidebar.frame(minWidth:200,idealWidth:222,maxWidth:275)
+                VStack(spacing:0) {
+                    if !capture && engine.camera != nil {
+                        HStack {
+                            Text(engine.blackout ? "黒画面・無音 · 予定の再生は停止中" : "カメラを選択中 · 予定の再生は停止中").foregroundStyle(.orange)
+                            Spacer()
+                            Button("現在の予定に戻す") { confirmReturn = true }
+                                .buttonStyle(.borderedProminent).disabled(store.locked)
+                        }.padding()
                     }
-                }
-                .id(store.showingScheduler ? "scheduler" : store.showingProject ? "project" : store.selectedPlaylistID?.uuidString ?? "project")
-                .frame(minWidth: 650, maxWidth: .infinity, maxHeight: .infinity)
+                    ScrollView {
+                        if capture {
+                            CapturePane(engine:engine,store:store)
+                        } else if store.showingScheduler {
+                            SchedulerSettingsView(store:store)
+                        } else if store.showingProject || store.selectedPlaylist == nil {
+                            TodayPanel(store:store,engine:engine)
+                        } else {
+                            PlaylistEditor(store:store,engine:engine,library:library)
+                        }
+                    }
+                    .id(capture ? "capture" : store.showingScheduler ? "scheduler" : store.showingProject ? "today" : store.selectedPlaylistID?.uuidString ?? "today")
+                }.frame(minWidth:670,maxWidth:.infinity,maxHeight:.infinity)
             }
             Divider()
-            FormatWarnings(library: library, project: store.project)
+            if !capture { FormatWarnings(library:library,project:store.project) }
             outputPreview
-            Divider()
-            HStack {
-                Label(engine.status, systemImage: "play.rectangle")
-                Spacer()
-                if remote.enabled {
-                    Label(remote.status, systemImage: "network").foregroundStyle(.orange)
-                }
-                Text(library.summary)
-                if store.locked { Label("時刻再生のみ", systemImage: "lock.fill") }
-            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 10)
         }
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("SCHEDULE PLAYER").font(.headline)
-                    Text(store.project.name + (store.isDirty ? " · 未保存" : "")).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            ToolbarItemGroup {
-                Button { store.openProject() } label: { Label("開く", systemImage: "folder") }.controlHover().disabled(store.locked)
-                Button { store.save() } label: { Label("保存", systemImage: "square.and.arrow.down") }.controlHover().disabled(store.locked)
+        .background(Color(red:0.075,green:0.085,blue:0.098))
+        .preferredColorScheme(.dark)
+        .environment(\.colorScheme,.dark)
+        .background { if !capture { KeyEventBridge(store:store) } }
+        .sheet(item:$settings) { page in
+            VStack(spacing:0) {
+                ProjectSettingsView(store:store,devices:store.devices,walls:engine.walls,outputOnly:page == .output)
                 Divider()
-                Button {
-                    store.locked.toggle()
-                } label: { Label(store.locked ? "ロック解除" : "画面をロック", systemImage: store.locked ? "lock.fill" : "lock.open") }
-                    .tint(store.locked ? .orange : nil)
-                    .controlHover(tint: store.locked ? .orange : .accentColor)
-            }
+                HStack {
+                    if page == .output {
+                        Button("画面番号を確認") { showTest = true }
+                            .disabled(store.locked || engine.walls.active || engine.camera != nil)
+                    } else {
+                        Button("開く…") { settings = nil; store.openProject() }.disabled(store.locked)
+                        Button("名前を付けて保存…") { store.save(as:true) }.disabled(store.locked)
+                    }
+                    Spacer()
+                    Button("閉じる") { settings = nil }.keyboardShortcut(.defaultAction)
+                }.padding()
+            }.frame(width:700,height:565)
+            .sheet(isPresented:$showTest) { DisplayTestSheet(test:engine.displayTest,engine:engine) }
         }
-        .background(KeyEventBridge(store: store))
-        .alert("確認", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
+        .alert("現在時刻の予定に戻しますか？",isPresented:$confirmReturn) {
+            Button("キャンセル",role:.cancel) {}
+            Button("予定に戻す") { engine.takeScheduler() }
+        } message: { Text("カメラ映像と入力音声を終了します。現在の予定がない場合は黒画面・無音になります。") }
+        .alert(engine.blackout ? "送出を再開しますか？" : "黒画面・無音にしますか？",isPresented:$confirmBlack) {
+            Button("キャンセル",role:.cancel) {}
+            Button(engine.blackout ? "再開" : "黒画面にする") { engine.setBlackout(!engine.blackout) }
+        } message: {
+            Text(engine.blackout ? (engine.camera == nil ? "現在時刻の予定から再開します。" : "カメラ映像と音声を再開します。") : "画面を開いたまま映像と音声を停止し、再開まで予定を保留します。")
+        }
+        .alert("確認", isPresented:Binding(get:{store.error != nil},set:{if !$0 { store.error = nil }})) {
             Button("OK") { store.error = nil }
         } message: { Text(store.error ?? "") }
         .onAppear { engine.startClock(); store.prepareMedia() }
-        .onChange(of: store.project.calendarEntries) { _, _ in engine.resetSchedule(reconcile: true) }
+        .onChange(of: store.project.calendarEntries) { _, _ in engine.resetSchedule(reconcile:true) }
     }
+
+    private var header: some View {
+        HStack(spacing:14) {
+            VStack(alignment:.leading,spacing:3) {
+                Text("Schedule Player").font(.headline)
+                Text(store.project.name + (store.isDirty ? " · 未保存" : "")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }.frame(maxWidth:220,alignment:.leading)
+            Spacer()
+            Picker("入力",selection:$capture) {
+                Text("スケジューラ").tag(false)
+                Text("キャプチャー").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().frame(width:285).controlSize(.large)
+            Spacer()
+            Menu {
+                WebMenuItems(store:store,remote:remote)
+            } label: {
+                Label("Web " + remote.status,systemImage:"network").lineLimit(1).truncationMode(.tail)
+            }.frame(maxWidth:160).help(remote.status).disabled(store.locked)
+            Button { store.save() } label: { Image(systemName:"square.and.arrow.down") }.help("保存").disabled(store.locked)
+            Button { store.locked.toggle() } label: {
+                Label(store.locked ? "解除" : "ロック",systemImage:store.locked ? "lock.fill" : "lock.open")
+            }.tint(store.locked ? .orange : nil)
+        }.padding(.horizontal,20).padding(.vertical,12).background(.bar)
+    }
+
     private var outputPreview: some View {
-        HStack(alignment: .center, spacing: 16) {
-            PreviewSurface(engine: engine)
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .frame(width: 220, height: 123.75)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            VStack(alignment: .leading, spacing: 7) {
-                Text(engine.walls.multi ? "素材プレビュー" : "送出プレビュー").font(.headline)
-                Text(store.project.playlist(engine.videoState.playlistID)?.name ?? "黒画面で待機中")
-                    .font(.callout).lineLimit(1)
-                Text(engine.modeSummary)
-                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                if engine.videoState.active && !engine.suppressionReasons.isEmpty {
-                    Text(engine.suppressionReasons.joined(separator: " ／ "))
-                        .font(.caption).foregroundStyle(.orange)
+        HStack(spacing:16) {
+            PreviewSurface(engine:engine)
+                .aspectRatio(16/9,contentMode:.fit).frame(width:160,height:90)
+                .clipShape(RoundedRectangle(cornerRadius:6))
+            VStack(alignment:.leading,spacing:5) {
+                let mode = engine.camera == nil ? "スケジューラ" : "キャプチャー"
+                Text(engine.blackout ? "黒画面・無音" : mode + "  ·  " + (engine.videoVisible ? (engine.hasVideoOutput ? "映像送出中" : "プレビュー") : "映像待機"))
+                    .font(.headline).foregroundStyle(engine.videoVisible ? Color.green : .secondary)
+                if let camera = engine.camera {
+                    Text(camera.name).lineLimit(1)
+                } else {
+                    Text(store.project.playlist(engine.videoState.playlistID)?.name ?? "映像なし").lineLimit(1)
+                }
+                Text(engine.status).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if engine.walls.active && (engine.walls.pattern || engine.walls.level > 0) {
+                    Text("投影先は確認パターンを表示中").font(.caption).foregroundStyle(.orange)
+                }
+                if engine.camera == nil && engine.videoState.active && !engine.suppressionReasons.isEmpty {
+                    Text(engine.suppressionReasons.joined(separator:" ／ ")).font(.caption).foregroundStyle(.orange)
                 }
             }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 24).padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer()
+            Button { settings = .output } label: {
+                Label(engine.modeSummary,systemImage:"display.2").lineLimit(2)
+            }.frame(maxWidth:270)
+            Button(engine.blackout ? "送出を再開" : "黒画面にする") { confirmBlack = true }
+                .foregroundStyle(engine.blackout ? Color.green : .red).disabled(store.locked)
+        }.padding(.horizontal,20).padding(.vertical,12).background(.bar)
     }
+
     private var sidebar: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Button { store.selectProject() } label: {
-                    Label("プロジェクト設定", systemImage: "slider.horizontal.3")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                        .background(store.showingProject ? Color.accentColor.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).rowHover().padding(.bottom, 4)
-                Button { store.selectScheduler() } label: {
-                    Label("スケジューラ設定", systemImage: "calendar")
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                        .background(store.showingScheduler ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 7))
-                }.buttonStyle(.plain).rowHover()
-                ForEach(MediaLane.allCases) { lane in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("\(lane.title)プレイリスト").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 8)
-                        ForEach(store.project.playlists.filter { $0.lane == lane }) { playlist in
-                            playlistRow(playlist)
-                        }
-                        Button { store.createPlaylist(lane) } label: { Label("プレイリスト作成", systemImage: "plus").frame(maxWidth: .infinity, alignment: .leading) }
-                            .buttonStyle(.borderless).padding(8).controlHover().disabled(store.locked)
+        VStack(alignment:.leading,spacing:12) {
+            Text(capture ? "キャプチャー" : "スケジューラ").font(.caption).foregroundStyle(.secondary)
+            if capture {
+                Label("入力確認",systemImage:"video").padding(8)
+            } else {
+                Button { store.selectProject() } label: { Label("今日の予定",systemImage:"clock") }
+                Button { store.selectScheduler() } label: { Label("カレンダー",systemImage:"calendar") }
+            }
+            Divider()
+            Text("共通設定").font(.caption).foregroundStyle(.secondary)
+            Button { settings = .output } label: { Label("出力・投影",systemImage:"display.2") }
+            Button { settings = .project } label: { Label("プロジェクト",systemImage:"slider.horizontal.3") }
+            Divider()
+            if !capture {
+                DisclosureGroup("プレイリスト",isExpanded:$expandLists) {
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:8) {
+                            ForEach(MediaLane.allCases) { lane in
+                                Text(lane.title).font(.caption).foregroundStyle(.secondary).padding(.top,10)
+                                ForEach(store.project.playlists.filter { $0.lane == lane }) { playlist in
+                                    playlistRow(playlist)
+                                }
+                                Button { store.createPlaylist(lane) } label: { Label("プレイリスト作成",systemImage:"plus") }
+                                    .foregroundStyle(.tint).disabled(store.locked)
+                            }
+                        }.padding(6)
                     }
                 }
-                Text(store.locked ? "ロック中は時刻設定に従って\n再生します。" : "右クリックで編集\n映像・音声それぞれ同時再生は1つ")
-                    .font(.caption).foregroundStyle(.secondary).padding(8)
-            }.padding(12)
-        }.background(.quaternary.opacity(0.35))
+            }
+            Spacer(minLength:0)
+            if store.locked { Label("操作ロック中",systemImage:"lock.fill").foregroundStyle(.orange) }
+            Text(library.summary).lineLimit(2).font(.caption).foregroundStyle(.secondary)
+        }.buttonStyle(.plain).padding(16).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            .background(Color(red:0.105,green:0.117,blue:0.134))
     }
     private func playlistRow(_ playlist: Playlist) -> some View {
         Button { store.selectPlaylist(playlist.id) } label: {
@@ -249,7 +315,7 @@ struct PlaylistEditor: View {
             .buttonStyle(.borderless).controlHover()
             .help("このトラックに割り込んで再生")
             .accessibilityLabel("\(track.filename)を再生")
-            .disabled(store.locked)
+            .disabled(store.locked || !engine.schedulerSelected)
             .opacity(hoveredTrackID == track.id ? 1 : 0)
             .allowsHitTesting(hoveredTrackID == track.id)
             .accessibilityHidden(hoveredTrackID != track.id)
@@ -355,5 +421,86 @@ struct ItemEditMenu: View {
         Button("コピー") { store.copySelection() }.disabled(store.locked || !store.hasItemSelection)
         Button("ペースト") { store.paste() }.disabled(!store.canPaste)
         Button("Cut（切り取り）") { store.copySelection(cut: true) }.disabled(store.locked || !store.hasItemSelection)
+    }
+}
+
+private struct TodayPanel: View {
+    @ObservedObject var store: PlayerStore
+    let engine: PlaybackEngine
+    @State private var rows: [CalendarOccurrence] = []
+    @State private var now = Date()
+
+    private func refresh() {
+        now = Date()
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for:now)
+        guard let tomorrow = calendar.date(byAdding:.day,value:1,to:today) else { return }
+        rows = CalendarScheduler.occurrences(project:store.project,from:today.addingTimeInterval(-8*86400),through:tomorrow)
+            .filter { $0.interval.end > today && $0.interval.start < tomorrow }
+            .sorted { $0.interval.start < $1.interval.start }
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:16) {
+            HStack {
+                VStack(alignment:.leading,spacing:6) {
+                    Text("今日の予定").font(.title2.bold())
+                    Text(now.formatted(.dateTime.month().day().weekday().hour().minute()))
+                        .foregroundStyle(.secondary).monospacedDigit()
+                }
+                Spacer()
+                Button("カレンダーで編集",systemImage:"calendar") { store.selectScheduler() }
+            }
+            if engine.schedulerSelected {
+                PreviewSurface(engine:engine).aspectRatio(16/9,contentMode:.fit)
+                    .frame(maxWidth:.infinity).frame(height:185)
+                    .background(Color.black).clipShape(RoundedRectangle(cornerRadius:10))
+                    .overlay(alignment:.topLeading) {
+                        Text("素材プレビュー").font(.caption).padding(6).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:5)).foregroundStyle(.white).padding(8)
+                    }
+            }
+            if rows.isEmpty {
+                ContentUnavailableView("今日の予定はありません",systemImage:"calendar",
+                    description:Text("プレイリストを作成してカレンダーに予定を追加してください。"))
+            }
+            LazyVStack(spacing:3) {
+                ForEach(rows) { row in
+                    if let playlist = store.project.playlist(row.entry.playlistID) {
+                        let current = row.interval.start <= now && now < row.interval.end
+                        HStack(spacing:16) {
+                            Text(row.interval.start.formatted(date:.omitted,time:.shortened) + " – " + row.interval.end.formatted(date:.omitted,time:.shortened))
+                                .monospacedDigit().frame(width:135,alignment:.leading)
+                            Text(playlist.lane.title).foregroundStyle(playlist.lane == .video ? Color.blue : .orange)
+                            Text(playlist.name).lineLimit(1).fontWeight(.medium)
+                            Spacer()
+                            Text(current ? "現在の予定" : row.interval.end <= now ? "終了" : "予定")
+                                .foregroundStyle(current ? Color.green : .secondary)
+                            Button("詳細") { store.selectPlaylist(playlist.id) }
+                        }.padding(14).background(current ? Color.green.opacity(0.1) : Color.secondary.opacity(0.06),
+                                                 in:RoundedRectangle(cornerRadius:6))
+                    }
+                }
+            }
+        }.padding(24)
+        .task(id:store.remoteRevision) {
+            while !Task.isCancelled {
+                refresh()
+                try? await Task.sleep(for:.seconds(1))
+            }
+        }
+    }
+}
+
+struct WebMenuItems: View {
+    @ObservedObject var store: PlayerStore
+    @ObservedObject var remote: RemoteLink
+    var body: some View {
+        Group {
+            Button("接続設定…") { remote.configure(store) }
+            Button("保存した設定で再接続") { remote.resume(store) }.disabled(remote.enabled || !remote.registered)
+            Button("切断・自動接続を停止") { remote.pause() }.disabled(!remote.enabled && !remote.automatic)
+            Button("接続情報を削除…") { remote.forget() }
+            if remote.saveFailed { Text("キー保存失敗・今回のみ接続") }
+        }.disabled(store.locked)
     }
 }

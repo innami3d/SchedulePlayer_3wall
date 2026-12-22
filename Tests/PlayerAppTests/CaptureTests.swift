@@ -127,3 +127,90 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(ProcessInfo.processInfo.systemUptime - (try XCTUnwrap(e.videoMedia.started)),20,accuracy:2)
     }
 }
+
+import SwiftUI
+
+extension CaptureTests {
+    @MainActor func testControlWorkspaceInBothModes() async throws {
+        _ = NSApplication.shared
+        guard NSScreen.main != nil else { throw XCTSkip("No window server") }
+        let domain = "CaptureTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName:domain))
+        defer { defaults.removePersistentDomain(forName:domain) }
+        for capture in [false,true] {
+            let store = PlayerStore(restoreLastProject:false)
+            store.engine = PlaybackEngine(store:store,modeDefaults:defaults)
+            var list = Playlist(name:"水の庭",lane:.video)
+            list.tracks = [.init(path:"demo.mov",kind:.video)]
+            store.project.playlists = [list]
+            let now = Date()
+            store.project.calendarEntries = [CalendarEntry(playlistID:list.id,start:now.addingTimeInterval(-120),
+                                                            end:now.addingTimeInterval(1200))]
+            let host = NSHostingView(rootView:WorkspaceView(store:store,engine:store.engine,library:store.library,
+                                                           remote:RemoteLink(defaults:defaults),capture:capture))
+            let window = NSWindow(contentRect:CGRect(x:0,y:0,width:1080,height:720),styleMask:[.titled,.closable],
+                                  backing:.buffered,defer:false)
+            window.isReleasedWhenClosed = false
+            defer { store.engine.controlWindowDidClose(); window.close() }
+            window.contentView = host
+            window.center(); window.orderBack(nil)
+            try await Task.sleep(for:.milliseconds(200))
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            XCTAssertLessThanOrEqual(host.fittingSize.width,1080)
+            XCTAssertNil(store.engine.candidate)
+            XCTAssertTrue(store.engine.schedulerSelected)
+            if let folder = ProcessInfo.processInfo.environment["PLAYER_UI_TEST_DIR"],
+               let image = host.bitmapImageRepForCachingDisplay(in:host.bounds) {
+                host.cacheDisplay(in:host.bounds,to:image)
+                let path = URL(fileURLWithPath:folder).appendingPathComponent(capture ? "camera.png" : "today.png")
+                try image.representation(using:.png,properties:[:])?.write(to:path)
+            }
+        }
+    }
+
+    @MainActor func testRemoteCannotOverrideLiveOrBlackout() throws {
+        let store = PlayerStore(restoreLastProject:false)
+        defer { store.engine.controlWindowDidClose() }
+        let feed = TestFeed()
+        try feed.refresh()
+        store.engine.cue(feed); store.engine.takeCamera()
+        func command(_ action:String) throws -> RemoteCommand {
+            try JSONDecoder().decode(RemoteCommand.self,from:JSONSerialization.data(withJSONObject:
+                ["action":action,"revision":store.remoteRevision.uuidString]))
+        }
+        XCTAssertThrowsError(try store.applyRemote(command("start")))
+        XCTAssertTrue(feed.audible)
+        try store.applyRemote(command("stop"))
+        XCTAssertTrue(store.engine.blackout)
+        XCTAssertFalse(feed.audible)
+        store.engine.prepareProjectChange()
+        XCTAssertTrue(feed.stopped)
+        XCTAssertTrue(store.engine.schedulerSelected)
+    }
+}
+
+extension CaptureTests {
+    @MainActor func testThreeSurfaceCameraPresentation() async throws {
+        _ = NSApplication.shared
+        guard let screen = NSScreen.main else { throw XCTSkip("No window server") }
+        let store = PlayerStore(restoreLastProject:false)
+        let e = store.engine, feed = TestFeed()
+        defer { e.controlWindowDidClose() }
+        e.walls.panels = try XCTUnwrap(ThreeWallLayout().applying(to:e.walls.panels))
+        e.walls.hold()
+        try feed.refresh()
+        e.cue(feed); e.takeCamera()
+        e.walls.openWindows((0..<3).map { i in
+            (screen,NSRect(x:screen.visibleFrame.minX+CGFloat(i*102+4),y:screen.visibleFrame.minY+4,width:96,height:54))
+        })
+        for _ in 0..<90 {
+            e.walls.render(e)
+            try await Task.sleep(for:.milliseconds(20))
+            if e.walls.outputStatus.contains("映像送出中") { break }
+        }
+        XCTAssertGreaterThan(e.walls.presentedBatches,0)
+        XCTAssertEqual(e.walls.outputStatus,"3面 映像送出中")
+        XCTAssertEqual(e.walls.source?.width,64)
+    }
+}

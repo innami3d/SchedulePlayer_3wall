@@ -24,7 +24,7 @@ struct SchedulerSettingsView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("プロジェクト").font(.caption).foregroundStyle(.secondary)
-                    Text("スケジューラ設定").font(.title2).fontWeight(.semibold)
+                    Text("カレンダー").font(.title2).fontWeight(.semibold)
                 }
                 Spacer()
                 Button("予定を追加", systemImage: "plus") { create(at: Date()) }

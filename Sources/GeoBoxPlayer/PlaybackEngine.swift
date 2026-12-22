@@ -125,6 +125,11 @@ final class PlaybackEngine: ObservableObject {
         }
         tick()
     }
+    func prepareProjectChange() {
+        releaseCapture()
+        blackout = false
+        stopImmediately(releaseOutput:false)
+    }
     func releaseCapture() {
         if candidate !== camera { candidate?.stop() }
         candidate = nil
@@ -180,7 +185,6 @@ final class PlaybackEngine: ObservableObject {
         return controlWindow.isVisible && !controlWindow.isMiniaturized
     }
     func controlWindowDidClose() {
-        releaseCapture()
         displayTest.stop()
         walls.close()
         controlWindowClosed = true; shuttingDown = true

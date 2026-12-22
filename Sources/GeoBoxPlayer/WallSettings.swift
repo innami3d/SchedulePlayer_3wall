@@ -43,7 +43,7 @@ struct WallSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                OutputModeToggle(engine:store.engine, walls:renderer)
+                Text(renderer.multi ? "3面出力" : "1面出力 · 補正プレビュー").bold()
                 Spacer()
                 Toggle("互換表示", isOn:$renderer.compatibility)
                     .help("外部3面が黒い場合に使用。画像転送の負荷が増えます。")
@@ -61,12 +61,8 @@ struct WallSettings: View {
                 }
             }
             .frame(height: solo ? 260 : 175)
-            WallRoutes(test:test,walls:renderer)
             HStack {
-                Button("再検出") { test.refresh(store.engine.controlWindow) }.disabled(renderer.active)
-                Button("3画面へ送出") { store.engine.routeWalls() }
-                    .disabled(!renderer.multi || test.route.resolve(available: test.available) == nil || renderer.active || test.running)
-                Button("送出を閉じる") { renderer.close(); renderer.message = "3画面停止中" }.disabled(!renderer.active)
+                if !renderer.active { Text("画面の割り当てと送出開始は「出力・投影」で行います。").font(.caption) }
                 if renderer.active { Text(renderer.outputStatus) }
                 Text(renderer.message).foregroundStyle(.secondary)
             }
