@@ -62,9 +62,13 @@ struct WallSettings: View {
                 Text("入出力").tag(0)
                 Text("四隅").tag(1)
                 Text("ブレンド").tag(2)
+                Text("メッシュ").tag(3)
+                Text("色・マスク").tag(4)
             }.pickerStyle(.segmented)
             ScrollView {
                 if tab == 0 { MappingEditor(panel: $renderer.panels[selection], selection: selection) }
+                if tab == 3 { MeshEditor(panel:$renderer.panels[selection]).id(selection) }
+                if tab == 4 { ColorEditor(panel:$renderer.panels[selection]) }
                 if tab == 2 {
                     HStack(alignment:.top,spacing:24) {
                         VStack {
@@ -226,6 +230,71 @@ struct CornerEditor: View {
                     Button("取り消す") { if let c = history.popLast() { panel.corners = c } }.disabled(history.isEmpty)
                     Button("リセット") { history.append(panel.corners); panel.corners = Panel.square }
                 }
+            }
+        }
+    }
+}
+
+struct ColorEditor: View {
+    @Binding var panel: Panel
+    var body: some View {
+        HStack(alignment:.top, spacing:24) {
+            VStack {
+                Adjust("明るさ", $panel.gain, 0...2)
+                Adjust("赤", $panel.red, 0...2)
+                Adjust("緑", $panel.green, 0...2)
+                Adjust("青", $panel.blue, 0...2)
+                Adjust("黒補正", $panel.lift, 0...0.3)
+                Text("黒補正は重複しない領域の黒を持ち上げます。").foregroundStyle(.secondary)
+            }
+            VStack {
+                Adjust("左マスク", $panel.maskLeft, 0...1)
+                Adjust("右マスク", $panel.maskRight, 0...1)
+                Adjust("上マスク", $panel.maskTop, 0...1)
+                Adjust("下マスク", $panel.maskBottom, 0...1)
+                Button("色とマスクを初期化") {
+                    panel.gain = 1; panel.red = 1; panel.green = 1; panel.blue = 1; panel.lift = 0
+                    panel.maskLeft = 0; panel.maskRight = 0; panel.maskTop = 0; panel.maskBottom = 0
+                }
+            }
+        }
+    }
+}
+
+struct MeshEditor: View {
+    @Binding var panel: Panel
+    @State private var point = 4
+    func change(_ i: Int, _ p: CGPoint) {
+        var points = panel.mesh
+        points[i] = CGPoint(x:min(1,max(0,p.x)),y:min(1,max(0,p.y)))
+        if Panel.validMesh(points) { panel.mesh = points }
+    }
+    var body: some View {
+        HStack(spacing:24) {
+            GeometryReader { geo in
+                let w = geo.size.width, h = geo.size.height
+                ZStack(alignment:.topLeading) {
+                    Color.black
+                    Path { path in
+                        for line in [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8]] {
+                            path.addLines(line.map { CGPoint(x:panel.mesh[$0].x*w,y:panel.mesh[$0].y*h) })
+                        }
+                    }.stroke(Color.white)
+                    ForEach(0..<9,id:\.self) { i in
+                        Circle().fill(point == i ? .orange : .cyan).frame(width:18,height:18)
+                            .position(x:panel.mesh[i].x*w, y:panel.mesh[i].y*h)
+                            .gesture(DragGesture(minimumDistance:0,coordinateSpace:.named("mesh")).onChanged { e in
+                                point = i
+                                change(i,CGPoint(x:e.location.x/w,y:e.location.y/h))
+                            })
+                    }
+                }.coordinateSpace(name:"mesh")
+            }.frame(width:320,height:180).padding(14)
+            VStack {
+                Text("格子点をドラッグして局所的な歪みを調整")
+                Adjust("X",Binding(get:{panel.mesh[point].x},set:{change(point,CGPoint(x:$0,y:panel.mesh[point].y))}),0...1)
+                Adjust("Y",Binding(get:{panel.mesh[point].y},set:{change(point,CGPoint(x:panel.mesh[point].x,y:$0))}),0...1)
+                Button("格子をリセット") { panel.mesh = Panel.grid }
             }
         }
     }

@@ -6,6 +6,23 @@ import MetalKit
 import SwiftUI
 
 struct Panel: Codable, Equatable {
+    var lift: CGFloat = 0
+    var gain: CGFloat = 1
+    var red: CGFloat = 1
+    var green: CGFloat = 1
+    var blue: CGFloat = 1
+    var maskLeft: CGFloat = 0
+    var maskRight: CGFloat = 0
+    var maskTop: CGFloat = 0
+    var maskBottom: CGFloat = 0
+    static let grid = (0..<9).map { CGPoint(x:CGFloat($0%3)/2,y:CGFloat($0/3)/2) }
+    var mesh = Panel.grid
+    static func validMesh(_ points: [CGPoint]) -> Bool {
+        points.count == 9 && [0,1,3,4].allSatisfy { i in
+            convex([points[i],points[i+1],points[i+3],points[i+4]])
+        }
+    }
+
     var left: CGFloat = 0
     var right: CGFloat = 0
     var curve: CGFloat = 1
@@ -52,9 +69,10 @@ struct Panel: Codable, Equatable {
     }
 
     var vertices: [SIMD4<Float>] {
-        [0,1,2,1,3,2].flatMap { i -> [SIMD4<Float>] in
-            let uv = Self.square[i]
-            let (p,w) = project(uv)
+        let indices = [0,1,3,4].flatMap { start in [0,1,3,1,4,3].map { start+$0 } }
+        return indices.flatMap { i -> [SIMD4<Float>] in
+            let uv = Self.grid[i]
+            let (p,w) = project(mesh[i])
             let x = output.minX + p.x*output.width, y = output.minY + p.y*output.height
             let s = crop.minX + uv.x*crop.width, t = crop.minY + uv.y*crop.height
             return [SIMD4(Float(x),Float(y),Float(s),Float(t)), SIMD4(Float(uv.x),Float(uv.y),Float(w),0)]
@@ -117,7 +135,11 @@ final class WallGPU {
         }
         if (a[1].z > 0) rgb = float3(a[1].z);
         float weight = edge(v.local.x, a[2].x, a[2].z) * edge(1-v.local.x, a[2].y, a[2].z);
-        rgb *= pow(weight, 1/a[2].w);
+        if (v.local.x < a[4].x || 1-v.local.x < a[4].y ||
+            v.local.y < a[4].z || 1-v.local.y < a[4].w) return float4(0,0,0,1);
+        float inside = step(a[2].x, v.local.x) * step(a[2].y, 1-v.local.x);
+        float lift = a[3].w * inside;
+        rgb = (lift + (1-lift)*rgb) * a[3].rgb * pow(weight, 1/a[2].w);
         return float4(rgb,1);
     }
     """
@@ -134,7 +156,9 @@ final class WallGPU {
         let vertices = panel.vertices
         encoder.setVertexBytes(vertices, length: vertices.count * 16, index: 0)
         let args = [fade, SIMD4<Float>(pattern ? 1 : 0, Float(frame % 1000000), level, 0),
-                    SIMD4(Float(panel.left), Float(panel.right), Float(panel.curve), Float(panel.gamma))]
+                    SIMD4(Float(panel.left), Float(panel.right), Float(panel.curve), Float(panel.gamma)),
+                    SIMD4(Float(panel.red*panel.gain), Float(panel.green*panel.gain), Float(panel.blue*panel.gain), Float(panel.lift)),
+                    SIMD4(Float(panel.maskLeft), Float(panel.maskRight), Float(panel.maskTop), Float(panel.maskBottom))]
         encoder.setFragmentBytes(args, length: args.count * 16, index: 0)
         encoder.setFragmentTexture(input ?? blank, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count/2)

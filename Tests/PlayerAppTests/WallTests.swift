@@ -32,7 +32,7 @@ extension WallTests {
         p.output = CGRect(x: -0.1, y: 0.2, width: 0.8, height: 0.5)
         XCTAssertEqual(p.vertices[0].x, -0.1, accuracy: 0.00001)
         XCTAssertEqual(p.vertices[0].z, 1/3.0, accuracy: 0.00001)
-        XCTAssertEqual(p.vertices[8].y, 0.7, accuracy: 0.00001)
+        XCTAssertEqual(p.vertices[44].y, 0.7, accuracy: 0.00001)
         p.crop.origin.x = 0.9
         XCTAssertFalse(Panel.validCrop(p.crop))
     }
@@ -76,5 +76,21 @@ extension WallTests {
         var bytes = [UInt8](repeating:0,count:256)
         t.getBytes(&bytes,bytesPerRow:256,from:MTLRegionMake2D(0,16,64,1),mipmapLevel:0)
         return bytes
+    }
+}
+
+extension WallTests {
+    func testMeshColorMask() throws {
+        var p = Panel.thirds()[1]
+        p.mesh[4].x = 0.6
+        XCTAssertTrue(Panel.validMesh(p.mesh))
+        XCTAssertEqual(p.vertices[8].x, 0.6, accuracy:0.0001)
+        p.red = 0.5; p.maskLeft = 0.25
+        let row = try pixels(p)
+        XCTAssertEqual(row[2],0)
+        XCTAssertEqual(Int(row[130]),128,accuracy:1)
+        XCTAssertEqual(row[129],255)
+        p.mesh[4] = .zero
+        XCTAssertFalse(Panel.validMesh(p.mesh))
     }
 }
