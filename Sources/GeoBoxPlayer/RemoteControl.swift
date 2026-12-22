@@ -37,6 +37,7 @@ extension PlayerStore {
             locked = false
             return
         }
+        if !engine.schedulerSelected && ["start","play"].contains(c.action) { throw invalid }
         let p = project.playlist(c.playlist)
         let t = p?.tracks.first { $0.id == c.track }
         func select() throws {

@@ -77,6 +77,73 @@ final class PlaybackEngine: ObservableObject {
     private var shuttingDown = false
     private var wasPlaying = false
     let walls = WallRenderer()
+    private(set) var candidate: CameraSource?
+    private(set) var camera: CameraSource?
+    private(set) var blackout = false
+    private(set) var liveSample: CMSampleBuffer?
+    var schedulerSelected: Bool { camera == nil && !blackout }
+    var canTake: Bool {
+        !controlWindowClosed && store?.locked == false && candidate?.signal.ready == true &&
+            !displayTest.running && !shuttingDown
+    }
+    func cue(_ source: CameraSource?) {
+        if candidate !== camera && candidate !== source { candidate?.stop() }
+        candidate = source
+        objectWillChange.send()
+    }
+    func takeCamera() {
+        guard canTake, let source = candidate, let store else { return }
+        if let uid = store.project.audioDeviceUID, !store.devices.audio.contains(where: { $0.id == uid }) {
+            store.error = "音声出力先が見つかりません。出力・投影を確認してください。"
+            return
+        }
+        if camera == nil { stopImmediately(releaseOutput:false) }
+        if camera !== source { camera?.stop() }
+        camera = source
+        blackout = false
+        walls.pattern = false; walls.level = 0
+        reconnectDevices()
+        tick()
+    }
+    func takeScheduler() {
+        guard !controlWindowClosed, store?.locked == false, !shuttingDown else { return }
+        releaseCapture()
+        blackout = false
+        walls.pattern = false; walls.level = 0
+        resetSchedule(reconcile:true)
+        tick()
+    }
+    func setBlackout(_ value: Bool) {
+        guard !controlWindowClosed, store?.locked == false, value != blackout else { return }
+        if value {
+            if camera == nil { stopImmediately(releaseOutput:false) }
+            blackout = true
+            walls.pattern = false; walls.level = 0
+        } else {
+            blackout = false
+            if camera == nil { resetSchedule(reconcile:true) }
+        }
+        tick()
+    }
+    func releaseCapture() {
+        if candidate !== camera { candidate?.stop() }
+        candidate = nil
+        camera?.stop(); camera = nil; liveSample = nil
+        objectWillChange.send()
+    }
+    private func renderCapture(_ store: PlayerStore) {
+        let signal = camera?.signal
+        liveSample = !blackout && signal?.ready == true ? signal?.video : nil
+        let uid = store.project.audioDeviceUID
+        audioDisconnected = uid.map { id in !store.devices.audio.contains { $0.id == id } } ?? false
+        camera?.routeAudio(enabled:liveSample != nil && !audioDisconnected,uid:uid)
+        videoOpacity = liveSample == nil ? 0 : 1
+        output.surface?.showCamera(liveSample)
+        if blackout || store.locked {
+            if walls.pattern { walls.pattern = false }
+            if walls.level != 0 { walls.level = 0 }
+        }
+    }
     func routeWalls() {
         guard walls.multi, !walls.active, store?.locked == false, !displayTest.running else { return }
         let targets = displayTest.candidates(controlWindow)
@@ -113,6 +180,7 @@ final class PlaybackEngine: ObservableObject {
         return controlWindow.isVisible && !controlWindow.isMiniaturized
     }
     func controlWindowDidClose() {
+        releaseCapture()
         displayTest.stop()
         walls.close()
         controlWindowClosed = true; shuttingDown = true
@@ -123,11 +191,16 @@ final class PlaybackEngine: ObservableObject {
     private(set) var videoDisconnected = false
     private(set) var audioDisconnected = false
     var videoOpacity: Double = 0
-    var videoVisible: Bool { videoGate.active && videoState.active && videoMedia.ready }
+    var videoVisible: Bool { schedulerSelected ? videoGate.active && videoState.active && videoMedia.ready : liveSample != nil }
     var videoFadeColorHex: String {
         store?.project.playlist(videoState.playlistID)?.playbackSettings.fadeColorHex ?? "#000000"
     }
     var status: String {
+        if blackout { return "黒画面・無音" }
+        if let camera {
+            if liveSample == nil { return "キャプチャー · " + camera.signal.description + " · 黒画面・無音" }
+            return camera.name + " ／ " + (audioDisconnected ? "音声出力先なし" : "入力音声 " + camera.audioName)
+        }
         let previewOnly = !walls.multi && videoGate.active && store?.project.displayID == nil && store?.project.displayUUID == nil
         let phase = videoState.active ? (videoMedia.ready ? videoState.phase.title : "読み込み中") : "黒画面で待機"
         let videoStatus = walls.multi && !walls.active ? "3面送出保留" : previewOnly ? "プレビューのみ（\(phase)）" : (videoDisconnected ? "機器の再接続待ち" : phase)
@@ -219,8 +292,9 @@ final class PlaybackEngine: ObservableObject {
         recoveryLanes = reconcile ? Set(MediaLane.allCases) : []
         lastRecoveryAttempt = -.infinity
     }
-    var outputIsActive: Bool { videoGate.active || audioGate.active }
+    var outputIsActive: Bool { camera != nil || videoGate.active || audioGate.active }
     func shutdown() async {
+        releaseCapture(); blackout = false
         shuttingDown = true; endProject(manual: false)
         while outputIsActive {
             try? await Task.sleep(for: .milliseconds(20))
@@ -229,6 +303,7 @@ final class PlaybackEngine: ObservableObject {
         controlWindowDidClose()
     }
     func play(_ id: UUID) {
+        guard schedulerSelected else { return }
         guard !controlWindowClosed, let store, !store.locked, let playlist = store.project.playlist(id) else { return }
         recoveryLanes.remove(playlist.lane)
         let now = ProcessInfo.processInfo.systemUptime
@@ -240,6 +315,7 @@ final class PlaybackEngine: ObservableObject {
     }
 
     func playTrack(_ trackID: UUID, in playlistID: UUID) {
+        guard schedulerSelected else { return }
         guard !controlWindowClosed, let store, !store.locked,
               let playlist = store.project.playlist(playlistID),
               playlist.tracks.contains(where: { $0.id == trackID }) else { return }
@@ -279,12 +355,14 @@ final class PlaybackEngine: ObservableObject {
     }
 
     func startProject(manual: Bool = true) {
+        guard schedulerSelected else { return }
         guard !controlWindowClosed, let store, !manual || !store.locked else { return }
         let now = ProcessInfo.processInfo.systemUptime
         recoveryLanes.removeAll()
         for lane in MediaLane.allCases { startOutput(lane, now: now) }
     }
     func endProject(manual: Bool = true) {
+        if camera != nil { setBlackout(true); return }
         guard !controlWindowClosed, let store, !manual || !store.locked else { return }
         let now = ProcessInfo.processInfo.systemUptime
         recoveryLanes.removeAll()
@@ -294,6 +372,7 @@ final class PlaybackEngine: ObservableObject {
         trackRequests.removeAll()
     }
     func stopImmediately(releaseOutput: Bool = true) {
+        if releaseOutput { releaseCapture(); blackout = false }
         trackRequests.removeAll()
         recoveryLanes.removeAll()
         videoState.stop(); audioState.stop(); videoGate.stop(); audioGate.stop()
@@ -399,6 +478,11 @@ final class PlaybackEngine: ObservableObject {
         guard !controlWindowClosed, let store else { return }
         if hasVideoOutput && controlWindow == nil { controlWindowDidClose(); return }
         let project = store.project
+        if !schedulerSelected {
+            renderCapture(store)
+            finishTick(store, now:now)
+            return
+        }
         if !shuttingDown && (date.timeIntervalSince(lastScheduleDate) >= 0.2 || date < lastScheduleDate) {
             if date.timeIntervalSince(lastScheduleDate) > 86_400 || date < lastScheduleDate {
                 stopImmediately(releaseOutput: false)
@@ -464,17 +548,20 @@ final class PlaybackEngine: ObservableObject {
             if walls.level != 0 { walls.level = 0 }
         }
         wasPlaying = videoGate.active
+        finishTick(store, now:now)
+    }
+    private func finishTick(_ store: PlayerStore, now:TimeInterval) {
         walls.render(self)
         if now - lastDeviceCheck > 2 {
             lastDeviceCheck = now
             // Display changes already trigger a full refresh via AppKit.
             store.devices.refreshAudio()
-            store.library.refreshIfChanged(project: project, directory: store.directory)
+            store.library.refreshIfChanged(project: store.project, directory: store.directory)
             store.rememberDeviceIdentities()
             checkWalls()
             reconnectDevices()
         }
-        if videoGate.active || audioGate.active || hasVideoOutput { beginActivity() } else { endActivity() }
+        if outputIsActive || hasVideoOutput { beginActivity() } else { endActivity() }
         objectWillChange.send()
     }
     /// Wait for metadata, then calculate against the current wall clock rather than launch time.

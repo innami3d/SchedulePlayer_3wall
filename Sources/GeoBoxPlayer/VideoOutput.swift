@@ -11,6 +11,25 @@ extension NSColor {
 }
 
 final class VideoSurface: NSView {
+    private let captureLayer = AVSampleBufferDisplayLayer()
+    private var lastSample: CMSampleBuffer?
+    func showCamera(_ sample: CMSampleBuffer?) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        layer?.backgroundColor = NSColor.black.cgColor
+        mediaLayer.isHidden = true
+        captureLayer.isHidden = sample == nil
+        let renderer = captureLayer.sampleBufferRenderer
+        guard let sample else {
+            if lastSample != nil { renderer.flush(removingDisplayedImage:true,completionHandler:nil) }
+            lastSample = nil
+            return
+        }
+        if renderer.requiresFlushToResumeDecoding { renderer.flush() }
+        guard sample !== lastSample, renderer.isReadyForMoreMediaData else { return }
+        lastSample = sample
+        renderer.enqueue(sample)
+    }
     private let mediaLayer = CALayer()
     private let imageLayer = CALayer()
     private let playerLayer = AVPlayerLayer()
@@ -18,11 +37,15 @@ final class VideoSurface: NSView {
         super.init(frame: frame); wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
         layer?.addSublayer(mediaLayer); mediaLayer.addSublayer(imageLayer); mediaLayer.addSublayer(playerLayer)
+        captureLayer.videoGravity = .resizeAspect
+        captureLayer.isHidden = true
+        layer?.addSublayer(captureLayer)
         imageLayer.contentsGravity = .resizeAspect; playerLayer.videoGravity = .resizeAspect
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     override func layout() {
         super.layout(); CATransaction.begin(); CATransaction.setDisableActions(true)
+        captureLayer.frame = bounds
         mediaLayer.frame = bounds; imageLayer.frame = bounds; playerLayer.frame = bounds
         mediaLayer.contentsScale = window?.backingScaleFactor ?? 2
         imageLayer.contentsScale = mediaLayer.contentsScale; playerLayer.contentsScale = mediaLayer.contentsScale
@@ -30,6 +53,8 @@ final class VideoSurface: NSView {
     }
     func update(player: AVPlayer, image: NSImage?, opacity: Double, color: NSColor, visible: Bool) {
         CATransaction.begin(); CATransaction.setDisableActions(true)
+        if lastSample != nil { showCamera(nil) }
+        mediaLayer.isHidden = false
         layer?.backgroundColor = (visible ? color : NSColor.black).cgColor
         if playerLayer.player !== player { playerLayer.player = player }
         var rect = CGRect(origin: .zero, size: image?.size ?? .zero)
@@ -66,6 +91,7 @@ struct PreviewSurface: NSViewRepresentable {
     @ObservedObject var engine: PlaybackEngine
     func makeNSView(context: Context) -> VideoSurface { VideoSurface(frame: .zero) }
     func updateNSView(_ view: VideoSurface, context: Context) {
+        if !engine.schedulerSelected { view.showCamera(engine.liveSample); return }
         view.update(player: engine.videoMedia.player, image: engine.videoMedia.image, opacity: engine.videoOpacity,
                     color: NSColor(hex: engine.videoFadeColorHex), visible: engine.videoVisible)
     }

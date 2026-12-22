@@ -380,6 +380,24 @@ final class WallRenderer: ObservableObject {
         let time = media.player.currentTime()
         guard tap.hasNewPixelBuffer(forItemTime: time),
               let pixel = tap.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { return }
+        upload(pixel,cache:cache)
+    }
+
+    private var lastCapture: CMSampleBuffer?
+    func updateCamera(_ sample: CMSampleBuffer?, gpu: WallGPU) {
+        if let item, let tap { item.remove(tap) }
+        item = nil; tap = nil; image = nil
+        guard let sample, let pixel = sample.imageBuffer, let cache = gpu.cache else {
+            lastCapture = nil; source = nil; videoTexture = nil
+            return
+        }
+        guard lastCapture !== sample || source == nil else { return }
+        if lastCapture == nil { source = nil; videoTexture = nil }
+        upload(pixel,cache:cache)
+        lastCapture = sample
+    }
+
+    private func upload(_ pixel: CVPixelBuffer, cache: CVMetalTextureCache) {
         var texture: CVMetalTexture?
         if CVMetalTextureCacheCreateTextureFromImage(nil, cache, pixel, nil, .bgra8Unorm,
             CVPixelBufferGetWidth(pixel), CVPixelBufferGetHeight(pixel), 0, &texture) == kCVReturnSuccess, let texture {
@@ -393,11 +411,17 @@ final class WallRenderer: ObservableObject {
         guard !views.isEmpty else {
             if let item, let tap { item.remove(tap) }
             item = nil; tap = nil; source = nil; image = nil; videoTexture = nil
+            lastCapture = nil
             monitor.previous = nil
             return
         }
         guard let gpu, let buffer = gpu.queue.makeCommandBuffer() else { return }
-        updateSource(engine.videoMedia, gpu: gpu)
+        if engine.schedulerSelected {
+            if lastCapture != nil { lastCapture = nil; source = nil; videoTexture = nil }
+            updateSource(engine.videoMedia, gpu: gpu)
+        } else {
+            updateCamera(engine.liveSample,gpu:gpu)
+        }
         frame += 1
         let c = NSColor(hex: engine.videoFadeColorHex).usingColorSpace(.deviceRGB) ?? .black
         let fade = engine.videoVisible ? SIMD4(Float(c.redComponent), Float(c.greenComponent), Float(c.blueComponent), Float(engine.videoOpacity)) : .zero

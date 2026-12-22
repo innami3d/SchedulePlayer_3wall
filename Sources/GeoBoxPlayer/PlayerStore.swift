@@ -262,7 +262,7 @@ final class PlayerStore: ObservableObject {
     func prepareMedia() { library.prepare(project: project, directory: directory) }
     func newProject() {
         guard !locked, confirmDiscard() else { return }
-        engine.stopImmediately(releaseOutput: false); project = PlayerProject(); fileURL = nil; isDirty = false
+        engine.releaseCapture(); engine.setBlackout(false); engine.stopImmediately(releaseOutput: false); project = PlayerProject(); fileURL = nil; isDirty = false
         engine.restoreProjectPanels(nil)
         undoStack.removeAll(); redoStack.removeAll(); selectedPlaylistID = nil; selectedTrackID = nil
         showingScheduler = false; showingProject = true; prepareMedia(); engine.resetSchedule()
@@ -282,7 +282,7 @@ final class PlayerStore: ObservableObject {
         do {
             var next = try PlayerProject.decode(Data(contentsOf: url))
             next.name = url.deletingPathExtension().lastPathComponent
-            engine.stopImmediately(releaseOutput: false); project = next; fileURL = url; isDirty = false
+            engine.releaseCapture(); engine.setBlackout(false); engine.stopImmediately(releaseOutput: false); project = next; fileURL = url; isDirty = false
             engine.restoreProjectPanels(next.wallMapping)
             undoStack.removeAll(); redoStack.removeAll(); selectedPlaylistID = nil; selectedTrackID = nil
             showingScheduler = false; showingProject = true; prepareMedia(); engine.resetSchedule(reconcile: true)
