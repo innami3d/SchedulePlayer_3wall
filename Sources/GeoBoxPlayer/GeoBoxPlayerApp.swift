@@ -14,6 +14,19 @@ struct GeoBoxPlayerApp: App {
                 .sheet(isPresented: $showTest) {
                     DisplayTestSheet(test: store.engine.displayTest, engine: store.engine)
                 }
+                .onReceive(NotificationCenter.default.publisher(for:NSApplication.didChangeScreenParametersNotification)) { _ in
+                    let engine = store.engine
+                    if engine.walls.active {
+                        engine.suspendWalls("画面構成変更のため停止しました。復旧ボタンで照合してください")
+                    } else if !engine.displayTest.running {
+                        engine.displayTest.refresh(engine.controlWindow,changed:true)
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for:NSWindow.didMoveNotification)) { note in
+                    if let window = note.object as? NSWindow, window.styleMask.contains(.titled) {
+                        store.engine.checkWalls()
+                    }
+                }
                 .onChange(of: store.locked) { _, locked in
                     if locked && showTest { store.engine.displayTest.stop(); showTest = false }
                 }
@@ -45,7 +58,7 @@ struct GeoBoxPlayerApp: App {
             }
             CommandMenu("再生") {
                 Button("映像マッピング…") { openWindow(id: "mapping") }.disabled(store.locked)
-                Button("3画面の出力テスト…") { showTest = true }.disabled(store.locked || showTest)
+                Button("3画面の出力テスト…") { showTest = true }.disabled(store.locked || showTest || store.engine.walls.active)
                 Divider()
                 Button("出力開始") { store.engine.startProject() }.disabled(store.locked)
                 Button("出力終了") { store.engine.endProject() }.disabled(store.locked)

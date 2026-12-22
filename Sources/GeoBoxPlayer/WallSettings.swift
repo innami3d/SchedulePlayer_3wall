@@ -24,7 +24,7 @@ struct WallSettings: View {
                 Toggle("選択面のみ", isOn: $solo)
                 Toggle("移動グリッド", isOn: $renderer.pattern).disabled(renderer.level > 0)
                 if renderer.level > 0 { Button("単色解除") { renderer.level = 0 } }
-                Text("Frame \(renderer.frame)").monospacedDigit()
+
             }
             HStack(spacing: 2) {
                 ForEach(solo ? [Wall.allCases[selection]] : Wall.allCases, id: \.self) { wall in
@@ -53,6 +53,12 @@ struct WallSettings: View {
                 Button("送出を閉じる") { renderer.close(); renderer.message = "3画面停止中" }.disabled(!renderer.active)
                 Button("単画面に戻す") { renderer.single(); store.engine.reconnectDevices() }.disabled(!renderer.multi)
                 Text(renderer.message).foregroundStyle(.secondary)
+            }
+            HStack {
+                Text(renderer.metrics).monospacedDigit()
+                Spacer()
+                Button("計測リセット") { renderer.resetMonitor() }
+                Button("復旧") { store.engine.recoverWalls() }.disabled(renderer.active || renderer.expected == nil)
             }
             Divider()
             Picker("調整対象", selection: $selection) {

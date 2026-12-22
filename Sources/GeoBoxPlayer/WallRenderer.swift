@@ -173,7 +173,11 @@ final class WallRenderer: ObservableObject {
     @Published var pattern = false
     @Published var message = ""
     @Published private(set) var multi = false
-    @Published private(set) var frame = 0
+    private(set) var frame = 0
+    var expected: WallProfile?
+    private var monitor = WallMonitor()
+    @Published var metrics = "描画待機中"
+    func resetMonitor() { monitor = WallMonitor(); metrics = "計測開始" }
     lazy var gpu = WallGPU()
     private weak var item: AVPlayerItem?
     private var tap: AVPlayerItemVideoOutput?
@@ -197,6 +201,7 @@ final class WallRenderer: ObservableObject {
         guard screens.count == 3, gpu != nil else { message = "Metal または出力先を確認してください"; return }
         close()
         multi = true
+        resetMonitor()
         for (index, screen) in screens.enumerated() {
             let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false, screen: screen)
             window.isReleasedWhenClosed = false
@@ -220,7 +225,7 @@ final class WallRenderer: ObservableObject {
     }
 
     func hold() { multi = true }
-    func single() { close(); multi = false; message = "" }
+    func single() { close(); expected = nil; multi = false; message = "" }
 
     private func updateSource(_ media: LaneMedia, gpu: WallGPU) {
         let current = media.player.currentItem
@@ -250,7 +255,13 @@ final class WallRenderer: ObservableObject {
 
     func render(_ engine: PlaybackEngine) {
         let views = windows.compactMap { $0.contentView as? MTKView } + previews.allObjects.filter { $0.window?.isVisible == true }
-        guard !views.isEmpty, let gpu, let buffer = gpu.queue.makeCommandBuffer() else { return }
+        guard !views.isEmpty else {
+            if let item, let tap { item.remove(tap) }
+            item = nil; tap = nil; source = nil; image = nil; videoTexture = nil
+            monitor.previous = nil
+            return
+        }
+        guard let gpu, let buffer = gpu.queue.makeCommandBuffer() else { return }
         updateSource(engine.videoMedia, gpu: gpu)
         frame += 1
         let c = NSColor(hex: engine.videoFadeColorHex).usingColorSpace(.deviceRGB) ?? .black
@@ -261,8 +272,25 @@ final class WallRenderer: ObservableObject {
             gpu.encode(buffer, into: drawable.texture, input: source, panel: panels[(view as? WallView)?.index ?? 0], fade: fade, pattern: pattern, frame: frame, level: level)
             drawables.append(drawable)
         }
-        drawables.forEach { buffer.present($0) }
-        buffer.addCompletedHandler { [lease = FrameLease(texture: videoTexture)] _ in withExtendedLifetime(lease) {} }
+        let complete = drawables.count >= windows.count && (0..<windows.count).allSatisfy {
+            drawables[$0].layer === windows[$0].contentView?.layer
+        }
+        if complete { drawables.forEach { buffer.present($0) } }
+        if monitor.tick(ProcessInfo.processInfo.systemUptime, missed:!complete || drawables.count != views.count) {
+            metrics = monitor.report + "   #\(frame)"
+        }
+        buffer.addCompletedHandler { [weak self, lease = FrameLease(texture: videoTexture)] cmd in
+            withExtendedLifetime(lease) {}
+            let duration = (cmd.gpuEndTime-cmd.gpuStartTime)*1000
+            let failed = cmd.status == .error
+            Task { @MainActor in
+                self?.monitor.gpuMS = duration
+                if failed {
+                    self?.close()
+                    self?.message = "GPU描画エラー。出力を確認してください"
+                }
+            }
+        }
         buffer.commit()
     }
 }

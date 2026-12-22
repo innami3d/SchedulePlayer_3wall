@@ -84,10 +84,19 @@ final class PlaybackEngine: ObservableObject {
             walls.message = "操作・調整ウィンドウを出力先から移動して再検出してください"
             return
         }
+        guard let expected = try? profile(), expected.screens.count == 3 else {
+            walls.message = "出力先の識別情報を確認してください"
+            return
+        }
+        walls.expected = expected
         output.close()
         store?.devices.restoreModes()
         appliedDisplay = nil; appliedRate = nil
-        walls.start(ids.compactMap { id in targets.first { $0.id == id }?.screen })
+        let fresh = displayTest.candidates(controlWindow)
+        guard expected.route(screenMap())?.assignments == displayTest.route.assignments else {
+            walls.hold(); walls.message = "解像度変更後に再検出してください"; return
+        }
+        walls.start(ids.compactMap { id in fresh.first { $0.id == id }?.screen })
     }
     let displayTest = DisplayTest()
     private(set) weak var controlWindow: NSWindow?
@@ -424,9 +433,10 @@ final class PlaybackEngine: ObservableObject {
             lastDeviceCheck = now; store.devices.refresh()
             store.library.refreshIfChanged(project: project, directory: store.directory)
             store.rememberDeviceIdentities()
+            checkWalls()
             reconnectDevices()
         }
-        if videoGate.active || audioGate.active || output.displayID != nil { beginActivity() } else { endActivity() }
+        if videoGate.active || audioGate.active || hasVideoOutput { beginActivity() } else { endActivity() }
         objectWillChange.send()
     }
     /// Wait for metadata, then calculate against the current wall clock rather than launch time.

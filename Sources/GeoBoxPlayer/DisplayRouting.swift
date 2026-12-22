@@ -173,7 +173,7 @@ struct DisplayTestSheet: View {
         }
         .padding(24).frame(width: 610)
         .interactiveDismissDisabled(test.running)
-        .onAppear { test.refresh(engine.controlWindow) }
+        .onAppear { if engine.walls.active { dismiss() } else { test.refresh(engine.controlWindow) } }
         .onDisappear { test.stop() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             test.refresh(engine.controlWindow, changed: true)

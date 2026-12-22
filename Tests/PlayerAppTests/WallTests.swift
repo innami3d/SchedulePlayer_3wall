@@ -114,3 +114,31 @@ extension WallTests {
         XCTAssertThrowsError(try profile.validated())
     }
 }
+
+extension WallTests {
+    func testDiagnostics() {
+        var meter = WallMonitor()
+        for i in 0...60 where i != 12 { _ = meter.tick(Double(i)/60, missed:i == 22) }
+        XCTAssertEqual(meter.gaps,1)
+        XCTAssertEqual(meter.misses,1)
+        XCTAssertEqual(meter.fps,60)
+    }
+
+    func testThreeWallSoak() throws {
+        let gpu = try XCTUnwrap(WallGPU())
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:1920,height:1080,mipmapped:false)
+        desc.usage = .renderTarget
+        let panels = Panel.panorama(0.1)
+        let outputs = try panels.map { _ in try XCTUnwrap(gpu.device.makeTexture(descriptor:desc)) }
+        for frame in 0..<180 {
+            try autoreleasepool {
+                let cmd = try XCTUnwrap(gpu.queue.makeCommandBuffer())
+                for i in 0..<3 {
+                    gpu.encode(cmd, into:outputs[i],input:nil,panel:panels[i],fade:.zero,pattern:true,frame:frame)
+                }
+                cmd.commit(); cmd.waitUntilCompleted()
+                XCTAssertEqual(cmd.status,.completed)
+            }
+        }
+    }
+}
