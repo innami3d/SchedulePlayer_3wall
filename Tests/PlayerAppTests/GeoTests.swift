@@ -62,12 +62,15 @@ extension WallTests {
         XCTAssertEqual(restored.panels[1].geo?.edge.left,320)
         XCTAssertEqual(restored.panels[1].geo?.points[15].x,-30)
         XCTAssertEqual(restored.panels[1].geo?.offsets[4].b,22)
+        let start = ProcessInfo.processInfo.systemUptime
         for tab in 0...3 {
             let view = NSHostingView(rootView: GeoEditor(panel:.constant(restored.panels[1]),tab:tab))
             view.frame = CGRect(x:0,y:0,width:920,height:270)
             view.layoutSubtreeIfNeeded()
             XCTAssertGreaterThan(view.fittingSize.height,20)
         }
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 5,
+                          "Mapping controls should not block the main thread for seconds")
     }
 }
 
@@ -90,5 +93,32 @@ extension WallTests {
         XCTAssertEqual(saved.panels[2].geo?.pitch,84)
         engine.applyProfile(saved,start:false)
         XCTAssertEqual(engine.walls.panels,saved.panels)
+    }
+}
+
+extension WallTests {
+    @MainActor func testMappingWindowOpensAndRendersPreview() async throws {
+        _ = NSApplication.shared
+        guard NSScreen.main != nil else { throw XCTSkip("No window server") }
+        let store = PlayerStore(restoreLastProject:false)
+        let engine = store.engine
+        let renderer = engine.walls
+        let start = ProcessInfo.processInfo.systemUptime
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:980,height:650),
+                              styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        defer { window.close(); engine.controlWindowDidClose() }
+        window.contentView = NSHostingView(rootView:WallSettings(store:store,renderer:renderer,test:engine.displayTest))
+        window.center()
+        window.orderBack(nil)
+        window.displayIfNeeded()
+        for _ in 0..<30 {
+            try await Task.sleep(for:.milliseconds(16))
+            renderer.render(engine)
+            if renderer.frame > 0 { break }
+        }
+        XCTAssertGreaterThan(renderer.frame,0)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start,5)
     }
 }

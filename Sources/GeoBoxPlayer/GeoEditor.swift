@@ -17,8 +17,10 @@ private struct GeoValue: View {
     var body: some View {
         HStack(spacing:6) {
             Text(label).frame(width:105,alignment:.leading)
+            // A stepped macOS slider lays out one tick per value (up to 16,384).
+            // Keep the track continuous and quantize only the value written above.
             Slider(value:Binding(get:{ Double(value) },set:{ accepted.wrappedValue = Int($0.rounded()) }),
-                   in:Double(range.lowerBound)...Double(max(range.lowerBound+1,range.upperBound)),step:1)
+                   in:Double(range.lowerBound)...Double(max(range.lowerBound+1,range.upperBound)))
                 .disabled(range.lowerBound == range.upperBound)
             TextField(label,value:accepted,format:.number.grouping(.never))
                 .monospacedDigit().multilineTextAlignment(.trailing).frame(width:64)
