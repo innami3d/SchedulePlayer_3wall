@@ -145,6 +145,7 @@ public struct Playlist: Codable, Identifiable, Equatable {
 public struct PlayerProject: Codable, Equatable {
     public var schemaVersion = 1
     public var name = "新規プロジェクト"
+    public var wallMapping: Data?
     public var displayID: UInt32?
     public var displayUUID: String?
     public var displayName: String?

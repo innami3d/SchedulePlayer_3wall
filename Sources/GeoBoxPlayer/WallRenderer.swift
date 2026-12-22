@@ -227,7 +227,10 @@ final class WallGPU {
 
 @MainActor
 final class WallRenderer: ObservableObject {
-    @Published var panels = Panel.geoThirds()
+    var onPanelEdit: (() -> Void)?
+    @Published var panels = Panel.geoThirds() {
+        didSet { if panels != oldValue { onPanelEdit?() } }
+    }
     @Published var level: Float = 0
     @Published var pattern = false
     @Published var message = ""

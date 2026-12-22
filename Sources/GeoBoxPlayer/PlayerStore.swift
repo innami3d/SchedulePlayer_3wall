@@ -263,6 +263,7 @@ final class PlayerStore: ObservableObject {
     func newProject() {
         guard !locked, confirmDiscard() else { return }
         engine.stopImmediately(releaseOutput: false); project = PlayerProject(); fileURL = nil; isDirty = false
+        engine.restoreProjectPanels(nil)
         undoStack.removeAll(); redoStack.removeAll(); selectedPlaylistID = nil; selectedTrackID = nil
         showingScheduler = false; showingProject = true; prepareMedia(); engine.resetSchedule()
         if remembersProject { UserDefaults.standard.removeObject(forKey: recentProjectKey) }
@@ -282,6 +283,7 @@ final class PlayerStore: ObservableObject {
             var next = try PlayerProject.decode(Data(contentsOf: url))
             next.name = url.deletingPathExtension().lastPathComponent
             engine.stopImmediately(releaseOutput: false); project = next; fileURL = url; isDirty = false
+            engine.restoreProjectPanels(next.wallMapping)
             undoStack.removeAll(); redoStack.removeAll(); selectedPlaylistID = nil; selectedTrackID = nil
             showingScheduler = false; showingProject = true; prepareMedia(); engine.resetSchedule(reconcile: true)
             if remembersProject { UserDefaults.standard.set(url.path, forKey: recentProjectKey) }
@@ -299,6 +301,8 @@ final class PlayerStore: ObservableObject {
             rememberDeviceIdentities()
             try project.validate()
             var saved = project
+            let mapping = try WallProfile(panels: engine.walls.panels, screens: []).validated()
+            saved.wallMapping = try JSONEncoder().encode(mapping)
             saved.name = destination.deletingPathExtension().lastPathComponent
             let base = destination.deletingLastPathComponent().standardizedFileURL.path + "/"
             for i in saved.playlists.indices {

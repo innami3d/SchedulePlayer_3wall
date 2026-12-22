@@ -31,6 +31,14 @@ struct WallProfile: Codable, Equatable {
         return route
     }
 
+    var convertedPanels: [Panel] {
+        var result = panels
+        for i in result.indices where result[i].geo == nil {
+            result[i].geo = panels[i].convertedGeo(index:i, screen:screens.isEmpty ? nil : screens[i])
+        }
+        return result
+    }
+
     static func read(_ url: URL) throws -> Self {
         try JSONDecoder().decode(Self.self, from: Data(contentsOf:url)).validated()
     }
@@ -94,14 +102,9 @@ extension PlaybackEngine {
     }
 
     func applyProfile(_ value: WallProfile, start: Bool) {
-        var converted = value.panels
-        var legacy = false
-        for i in converted.indices where converted[i].geo == nil {
-            let device = value.screens.isEmpty ? nil : value.screens[i]
-            converted[i].geo = converted[i].convertedGeo(index:i,screen:device)
-            legacy = true
-        }
-        walls.panels = converted
+        // Automatic routing must preserve project settings and live edits.
+        let legacy = !start && value.panels.contains { $0.geo == nil }
+        if !start { walls.panels = value.convertedPanels }
         displayTest.refresh(controlWindow)
         if let route = value.route(screenMap()) {
             displayTest.route = route

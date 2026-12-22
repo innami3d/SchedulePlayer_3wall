@@ -48,3 +48,26 @@ final class OutputModeTests: XCTestCase {
         XCTAssertNotNil(defaults.data(forKey:PlaybackEngine.mappingKey))
     }
 }
+
+extension OutputModeTests {
+    @MainActor func testProjectMappingWithoutDisplayAssignments() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".player")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = PlayerStore(restoreLastProject:false)
+        store.fileURL = url
+        let walls = store.engine.walls
+        walls.panels[0].geo?.edge.right = 200
+        walls.panels[1].geo?.mask.left = 120
+        walls.panels[2].geo?.transition.r = 100
+        XCTAssertTrue(store.isDirty)
+        XCTAssertTrue(store.save())
+        XCTAssertFalse(store.isDirty)
+        let next = PlayerStore(restoreLastProject:false)
+        next.openProject(at:url)
+        XCTAssertEqual(next.engine.walls.panels, walls.panels)
+        XCTAssertFalse(next.isDirty)
+        XCTAssertTrue(next.engine.displayTest.route.assignments.isEmpty)
+        next.engine.applyProfile(WallProfile(panels:Panel.geoThirds(),screens:[]),start:true)
+        XCTAssertEqual(next.engine.walls.panels, walls.panels)
+    }
+}

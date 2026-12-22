@@ -165,6 +165,29 @@ final class PlaybackEngine: ObservableObject {
     init(store: PlayerStore, modeDefaults: UserDefaults = .standard) {
         self.store = store
         self.modeDefaults = modeDefaults
+        restoreProjectPanels(store.project.wallMapping)
+    }
+
+    func restoreProjectPanels(_ data: Data?) {
+        walls.onPanelEdit = nil
+        if let data {
+            do {
+                let profile = try JSONDecoder().decode(WallProfile.self, from: data).validated()
+                guard profile.screens.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+                walls.panels = profile.convertedPanels
+            } catch {
+                walls.panels = Panel.geoThirds()
+                store?.error = "映像マッピングを読み込めません。初期値に戻しました。"
+            }
+        } else if let startup = modeDefaults.data(forKey: Self.mappingKey),
+                  let profile = try? JSONDecoder().decode(WallProfile.self, from: startup).validated() {
+            walls.panels = profile.convertedPanels
+        } else {
+            walls.panels = Panel.geoThirds()
+        }
+        walls.onPanelEdit = { [weak store] in
+            if store?.isDirty == false { store?.isDirty = true }
+        }
     }
     func releaseSingle() {
         output.close()

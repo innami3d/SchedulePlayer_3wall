@@ -35,6 +35,7 @@ private struct RemoteSnapshot: Encodable {
             let settings = copy.playlists[i].playbackSettings
             copy.playlists[i].playbackSettings = settings
         }
+        copy.wallMapping = nil
         copy.calendarEntries = []
         project = copy
         displays = store.devices.displays.map { Device(id: String($0.id), name: $0.name) }
