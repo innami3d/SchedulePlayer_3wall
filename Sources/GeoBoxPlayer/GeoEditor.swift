@@ -4,10 +4,19 @@ import SwiftUI
 // Never ask AppKit to generate tick marks for the full pixel range.
 struct GeoValue: NSViewRepresentable {
     let label: String
-    @Binding var value: Int
-    let range: ClosedRange<Int>
+    @Binding var value: Double
+    let integral: Bool
+    let range: ClosedRange<Double>
     let edge: Bool
-    init(_ label: String, _ value: Binding<Int>, _ range: ClosedRange<Int>, edge: Bool = false) {
+    init(_ label: String, _ value: Binding<Int>, _ range: ClosedRange<Int>) {
+        self.label = label
+        _value = Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = Int($0) })
+        self.range = Double(range.lowerBound)...Double(range.upperBound)
+        integral = true
+        edge = false
+    }
+    init(_ label: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, edge: Bool = false) {
+        integral = false
         self.label = label; _value = value; self.range = range; self.edge = edge
     }
 
@@ -47,8 +56,8 @@ struct GeoValue: NSViewRepresentable {
             super.layout()
             let w = bounds.width
             title.frame = NSRect(x:0,y:4,width:105,height:18)
-            slider.frame = NSRect(x:109,y:2,width:max(1,w-205),height:22)
-            field.frame = NSRect(x:w-90,y:2,width:64,height:22)
+            slider.frame = NSRect(x:109,y:2,width:max(1,w-221),height:22)
+            field.frame = NSRect(x:w-106,y:2,width:80,height:22)
             stepper.frame = NSRect(x:w-21,y:0,width:19,height:26)
         }
 
@@ -63,6 +72,7 @@ struct GeoValue: NSViewRepresentable {
                 slider.minValue = stepper.minValue
                 slider.maxValue = max(stepper.minValue+1,stepper.maxValue)
             }
+            stepper.increment = next.integral ? 1 : 0.1
             model = next
             let editable = enabled && next.range.lowerBound < next.range.upperBound
             for control in [slider,field,stepper] where control.isEnabled != editable {
@@ -71,29 +81,36 @@ struct GeoValue: NSViewRepresentable {
             sync(next.value)
         }
 
-        private func sync(_ value: Int) {
-            if slider.doubleValue != Double(value) { slider.doubleValue = Double(value) }
-            if stepper.integerValue != value { stepper.integerValue = value }
-            if field.currentEditor() == nil && field.stringValue != String(value) {
-                field.stringValue = String(value)
+        private func display(_ value: Double) -> String {
+            value == value.rounded() ? String(Int(value)) : String(GeoParameters.rounded(value))
+        }
+        private func sync(_ value: Double) {
+            if slider.doubleValue != value { slider.doubleValue = value }
+            if stepper.doubleValue != value { stepper.doubleValue = value }
+            if field.currentEditor() == nil && field.stringValue != display(value) {
+                field.stringValue = display(value)
             }
         }
-        private func commit(_ raw: Int) {
-            guard let model, field.isEnabled else { return }
-            var n = min(model.range.upperBound,max(model.range.lowerBound,raw))
+        private func commit(_ raw: Double) {
+            guard let model, field.isEnabled, raw.isFinite else { return }
+            let clamped = min(model.range.upperBound,max(model.range.lowerBound,raw))
+            var n = model.integral ? clamped.rounded() : GeoParameters.rounded(clamped)
             if model.edge && n > 0 && n < 50 { n = 50 }
             if n != model.value { model.value = n }
             sync(model.$value.wrappedValue)
         }
-        @objc private func slide() { commit(Int(slider.doubleValue.rounded())) }
+        @objc private func slide() { commit(slider.doubleValue) }
         @objc private func step() {
-            let n = stepper.integerValue
-            commit(model?.edge == true && n == 49 ? 0 : n)
+            let n = stepper.doubleValue
+            commit(model?.edge == true && model?.value == 50 && n < 50 ? 0 : n)
         }
         func controlTextDidEndEditing(_ notification: Notification) {
             guard let model else { return }
-            commit(Int(field.stringValue.trimmingCharacters(in:.whitespaces)) ?? model.value)
-            field.stringValue = String(model.$value.wrappedValue)
+            let text = field.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
+            if let number = Double(text), !model.integral || number == number.rounded() {
+                commit(number)
+            }
+            field.stringValue = display(model.$value.wrappedValue)
         }
     }
 }
@@ -101,7 +118,7 @@ struct GeoValue: NSViewRepresentable {
 private struct GeoSidesEditor: View {
     let title: String
     @Binding var sides: GeoSides
-    let range: ClosedRange<Int>
+    let range: ClosedRange<Double>
     var edge = false
     var body: some View {
         GroupBox(title) {
@@ -118,7 +135,7 @@ private struct GeoSidesEditor: View {
 private struct GeoRGBEditor: View {
     let title: String
     @Binding var rgb: GeoRGB
-    let range: ClosedRange<Int>
+    let range: ClosedRange<Double>
     var body: some View {
         GroupBox(title) {
             VStack {
@@ -234,10 +251,13 @@ struct GeoEditor: View {
 
 private struct GeoVideoWall: View {
     @Binding var g: GeoParameters
-    private func move(_ x:Int,_ y:Int) {
+    @State private var step = 1.0
+    private func move(_ x:Double,_ y:Double) {
         var next = g
-        next.overlap.left += x; next.overlap.right -= x
-        next.overlap.top += y; next.overlap.bottom -= y
+        next.overlap.left = GeoParameters.rounded(g.overlap.left + x * step)
+        next.overlap.right = GeoParameters.rounded(g.overlap.right - x * step)
+        next.overlap.top = GeoParameters.rounded(g.overlap.top + y * step)
+        next.overlap.bottom = GeoParameters.rounded(g.overlap.bottom - y * step)
         g = next
     }
     var body: some View {
@@ -254,7 +274,11 @@ private struct GeoVideoWall: View {
                 GeoSidesEditor(title:"Overlap · 入力 px",sides:$g.overlap,range:-1800...1800)
             }
             HStack {
-                Text("Position · 1 px")
+                Picker("Position · px",selection:$step) {
+                    Text("1").tag(1.0)
+                    Text("0.1").tag(0.1)
+                    Text("0.01").tag(0.01)
+                }.pickerStyle(.segmented).frame(width:220)
                 Button("←") { move(-1,0) }; Button("→") { move(1,0) }
                 Button("↑") { move(0,-1) }; Button("↓") { move(0,1) }
                 Spacer()
@@ -280,8 +304,8 @@ private struct GeoWarp: View {
     @Binding var g: GeoParameters
     @State private var selected = 0
     private var index: Int { min(selected,g.points.count-1) }
-    private func axis(_ key: WritableKeyPath<CGPoint,CGFloat>) -> Binding<Int> {
-        Binding(get:{ Int(g.points[index][keyPath:key]) },set:{ g.points[index][keyPath:key] = CGFloat($0) })
+    private func axis(_ key: WritableKeyPath<CGPoint,CGFloat>) -> Binding<Double> {
+        Binding(get:{ Double(g.points[index][keyPath:key]) },set:{ g.points[index][keyPath:key] = CGFloat($0) })
     }
     var body: some View {
         HStack(spacing:18) {
@@ -305,8 +329,8 @@ private struct GeoWarp: View {
                             .gesture(DragGesture(minimumDistance:0,coordinateSpace:.named("warp")).onChanged { event in
                                 guard w>0,h>0,i<g.points.count else { return }
                                 selected = i
-                                let x = ((event.location.x/w-g.origin(i).x)*CGFloat(g.width)).rounded()
-                                let y = ((event.location.y/h-g.origin(i).y)*CGFloat(g.height)).rounded()
+                                let x = CGFloat(GeoParameters.rounded(Double(((event.location.x/w-g.origin(i).x)*CGFloat(g.width)))))
+                                let y = CGFloat(GeoParameters.rounded(Double(((event.location.y/h-g.origin(i).y)*CGFloat(g.height)))))
                                 g.points[i] = CGPoint(x:min(600,max(-600,x)),y:min(400,max(-400,y)))
                             })
                     }

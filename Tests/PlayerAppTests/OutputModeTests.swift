@@ -56,9 +56,9 @@ extension OutputModeTests {
         let store = PlayerStore(restoreLastProject:false)
         store.fileURL = url
         let walls = store.engine.walls
-        walls.panels[0].geo?.edge.right = 200
-        walls.panels[1].geo?.mask.left = 120
-        walls.panels[2].geo?.transition.r = 100
+        walls.panels[0].geo?.edge.right = 200.45
+        walls.panels[1].geo?.mask.left = 120.5
+        walls.panels[2].geo?.transition.r = 100.01
         XCTAssertTrue(store.isDirty)
         XCTAssertTrue(store.save())
         XCTAssertFalse(store.isDirty)

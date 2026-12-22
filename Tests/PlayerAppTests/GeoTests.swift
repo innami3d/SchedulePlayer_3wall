@@ -152,7 +152,7 @@ extension WallTests {
 
 extension WallTests {
     @MainActor func testMappingRowRebindsAndHonorsLock() throws {
-        var left = 0, right = 300
+        var left = 0.0, right = 300.0
         let row = GeoValue.Row(frame:CGRect(x:0,y:0,width:380,height:26))
         let a = GeoValue("Left",Binding(get:{left},set:{left = $0}),0...1920,edge:true)
         let b = GeoValue("Right",Binding(get:{right},set:{right = $0}),0...1920,edge:true)
@@ -166,10 +166,44 @@ extension WallTests {
         XCTAssertEqual(slider.integerValue,300)
         slider.doubleValue = 421.8
         slider.sendAction(slider.action,to:slider.target)
-        XCTAssertEqual(right,422)
+        XCTAssertEqual(right,421.8)
+        XCTAssertEqual(step.increment,0.1)
+        let field = try XCTUnwrap(row.subviews.compactMap { $0 as? NSTextField }.first { $0.isEditable })
+        func enter(_ text: String) {
+            field.stringValue = text
+            row.controlTextDidEndEditing(Notification(name:NSText.didEndEditingNotification))
+        }
+        enter("51.27")
+        XCTAssertEqual(right,51.27)
+        enter("nan")
+        XCTAssertEqual(right,51.27)
+        enter("50")
+        step.doubleValue = 49.9
+        step.sendAction(step.action,to:step.target)
+        XCTAssertEqual(right,0)
         XCTAssertEqual(left,50)
         row.configure(b,enabled:false)
         XCTAssertFalse(slider.isEnabled)
         XCTAssertFalse(step.isEnabled)
+    }
+}
+
+extension WallTests {
+    func testDecimalMapping() throws {
+        var g = GeoParameters()
+        g.overlap.left = -0.25
+        g.points[0] = CGPoint(x:0.01,y:-0.37)
+        g.edge.right = 100.25
+        g.transition.b = 219.75
+        g.brightness = 50.12
+        XCTAssertTrue(g.valid)
+        XCTAssertEqual(g.crop.minX * 3840,0.25,accuracy:0.0001)
+        XCTAssertEqual(g.vertices[0].x * 1920,0.01,accuracy:0.0001)
+        XCTAssertEqual(g.uniforms[1].y * 1920,100.25,accuracy:0.0001)
+        XCTAssertEqual(g.uniforms[4].z,2.1975,accuracy:0.0001)
+        XCTAssertEqual(g.uniforms[9].x,0.0012,accuracy:0.0001)
+        XCTAssertEqual(try JSONDecoder().decode(GeoParameters.self,from:JSONEncoder().encode(g)),g)
+        g.edge.right = 49.99
+        XCTAssertFalse(g.valid)
     }
 }

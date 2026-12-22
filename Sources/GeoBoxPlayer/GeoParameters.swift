@@ -1,23 +1,27 @@
 import Foundation
 
 struct GeoSides: Codable, Equatable {
-    var left = 0, right = 0, top = 0, bottom = 0
-    var values: [Int] { [left,right,top,bottom] }
+    var left = 0.0, right = 0.0, top = 0.0, bottom = 0.0
+    var values: [Double] { [left,right,top,bottom] }
     func scaled(_ w: Int, _ h: Int) -> SIMD4<Float> {
         SIMD4(Float(left)/Float(w),Float(right)/Float(w),Float(top)/Float(h),Float(bottom)/Float(h))
     }
 }
 
 struct GeoRGB: Codable, Equatable {
-    var r = 0, g = 0, b = 0
-    init(_ value: Int = 0) { r = value; g = value; b = value }
-    func within(_ range: ClosedRange<Int>) -> Bool { [r,g,b].allSatisfy(range.contains) }
+    var r = 0.0, g = 0.0, b = 0.0
+    init(_ value: Double = 0) { r = value; g = value; b = value }
+    func within(_ range: ClosedRange<Double>) -> Bool { [r,g,b].allSatisfy(range.contains) }
     func vector(_ divisor: Float, _ extra: Float = 0) -> SIMD4<Float> {
         SIMD4(Float(r)/divisor,Float(g)/divisor,Float(b)/divisor,extra)
     }
 }
 
 struct GeoParameters: Codable, Equatable {
+    static func rounded(_ value: Double) -> Double {
+        (value * 100).rounded() / 100
+    }
+
     var inputW = 3840, inputH = 2160, width = 1920, height = 1080
     var zoomH = 3, zoomV = 1, panH = 1, panV = 1
     var overlap = GeoSides(), edge = GeoSides(), mask = GeoSides(), shift = GeoSides()
@@ -25,8 +29,8 @@ struct GeoParameters: Codable, Equatable {
     var offsets = Array(repeating:GeoRGB(),count:9)
     var corner = GeoSides()
     var colorGain = GeoRGB(100), colorOffset = GeoRGB()
-    var brightness = 50, contrast = 50, hue = 50, saturation = 50, sharpness = 50
-    var pitch = 64
+    var brightness = 50.0, contrast = 50.0, hue = 50.0, saturation = 50.0, sharpness = 50.0
+    var pitch = 64.0
     var columns = 2
     var rows: Int { columns == 9 ? 5 : min(3,columns) }
     var points = Array(repeating:CGPoint.zero,count:4)
@@ -52,10 +56,10 @@ struct GeoParameters: Codable, Equatable {
         guard [inputW,inputH,width,height].allSatisfy({ (1...16384).contains($0) }),
               (1...15).contains(zoomH), (1...15).contains(zoomV),
               (1...zoomH).contains(panH), (1...zoomV).contains(panV),
-              overlap.values.allSatisfy({ absSafe($0,1800) }), crop.size.width > 0, crop.size.height > 0,
+              overlap.values.allSatisfy({ abs($0) <= 1800 }), crop.size.width > 0, crop.size.height > 0,
               edge.values.enumerated().allSatisfy({ i,v in v == 0 || (50...(i < 2 ? 1920 : 1200)).contains(v) }),
               (mask.values+shift.values).allSatisfy({ (-100...500).contains($0) }),
-              corner.values.allSatisfy({ absSafe($0,4096) }),
+              corner.values.allSatisfy({ abs($0) <= 4096 }),
               [brightness,contrast,hue,saturation,sharpness].allSatisfy({ (0...100).contains($0) }),
               (4...1024).contains(pitch), transition.within(90...300), blendGain.within(0...200),
               colorGain.within(0...200), colorOffset.within(-255...255),
@@ -70,7 +74,7 @@ struct GeoParameters: Codable, Equatable {
         }
         return true
     }
-    private func absSafe(_ value:Int,_ limit:Int) -> Bool { (-limit...limit).contains(value) }
+
 
     var vertices: [SIMD4<Float>] {
         let rect = crop
@@ -120,8 +124,8 @@ extension Panel {
             g.height = screen.height
         }
         g.panH = index + 1
-        func px(_ v: CGFloat, _ size: Int, _ limit: Int) -> Int {
-            min(limit,max(-limit,Int((v*CGFloat(size)).rounded())))
+        func px(_ v: CGFloat, _ size: Int, _ limit: Double) -> Double {
+            min(limit,max(-limit,GeoParameters.rounded(Double(v)*Double(size))))
         }
         if crop == CGRect(x:0,y:0,width:1,height:1) {
             g.zoomH = 1; g.panH = 1
@@ -134,7 +138,7 @@ extension Panel {
                                  bottom:px(crop.maxY-base.maxY,g.inputH,1800))
             if g.crop.size.width <= 0 || g.crop.size.height <= 0 { g.overlap = GeoSides() }
         }
-        func edgeWidth(_ v:CGFloat) -> Int { v == 0 ? 0 : max(50,px(v,g.width,1920)) }
+        func edgeWidth(_ v:CGFloat) -> Double { v == 0 ? 0 : max(50,px(v,g.width,1920)) }
         g.edge = GeoSides(left:edgeWidth(left),right:edgeWidth(right))
         g.shift = GeoSides(left:px(maskLeft,g.width,500),right:px(maskRight,g.width,500),
                            top:px(maskTop,g.height,500),bottom:px(maskBottom,g.height,500))
