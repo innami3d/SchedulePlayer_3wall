@@ -1,6 +1,8 @@
 import SwiftUI
 
-private struct GeoValue: View {
+// Reuse the native controls when a row changes channel or parameter.
+// Never ask AppKit to generate tick marks for the full pixel range.
+struct GeoValue: NSViewRepresentable {
     let label: String
     @Binding var value: Int
     let range: ClosedRange<Int>
@@ -8,27 +10,90 @@ private struct GeoValue: View {
     init(_ label: String, _ value: Binding<Int>, _ range: ClosedRange<Int>, edge: Bool = false) {
         self.label = label; _value = value; self.range = range; self.edge = edge
     }
-    private var accepted: Binding<Int> {
-        Binding(get: { value }, set: { number in
-            let n = min(range.upperBound,max(range.lowerBound,number))
-            value = edge && n < 50 ? (n == 0 ? 0 : 50) : n
-        })
+
+    func makeNSView(context: Context) -> Row { Row(frame:.zero) }
+
+    func updateNSView(_ row: Row, context: Context) {
+        row.configure(self, enabled:context.environment.isEnabled)
     }
-    var body: some View {
-        HStack(spacing:6) {
-            Text(label).frame(width:105,alignment:.leading)
-            // A stepped macOS slider lays out one tick per value (up to 16,384).
-            // Keep the track continuous and quantize only the value written above.
-            Slider(value:Binding(get:{ Double(value) },set:{ accepted.wrappedValue = Int($0.rounded()) }),
-                   in:Double(range.lowerBound)...Double(max(range.lowerBound+1,range.upperBound)))
-                .disabled(range.lowerBound == range.upperBound)
-            TextField(label,value:accepted,format:.number.grouping(.never))
-                .monospacedDigit().multilineTextAlignment(.trailing).frame(width:64)
-            Stepper(label) {
-                accepted.wrappedValue = edge && value == 0 ? 50 : value+1
-            } onDecrement: {
-                accepted.wrappedValue = edge && value == 50 ? 0 : value-1
-            }.labelsHidden()
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: Row, context: Context) -> CGSize? {
+        CGSize(width:max(260,proposal.width ?? 330),height:26)
+    }
+
+    final class Row: NSView, NSTextFieldDelegate {
+        private let title = NSTextField(labelWithString:"")
+        private let slider = NSSlider()
+        private let field = NSTextField()
+        private let stepper = NSStepper()
+        private var model: GeoValue?
+
+        override init(frame: NSRect) {
+            super.init(frame:frame)
+            field.alignment = .right
+            field.font = .monospacedDigitSystemFont(ofSize:13,weight:.regular)
+            field.delegate = self
+            slider.isContinuous = true
+            slider.target = self
+            slider.action = #selector(slide)
+            stepper.valueWraps = false
+            stepper.target = self
+            stepper.action = #selector(step)
+            for control in [title,slider,field,stepper] { addSubview(control) }
+        }
+        required init?(coder:NSCoder) { nil }
+
+        override func layout() {
+            super.layout()
+            let w = bounds.width
+            title.frame = NSRect(x:0,y:4,width:105,height:18)
+            slider.frame = NSRect(x:109,y:2,width:max(1,w-205),height:22)
+            field.frame = NSRect(x:w-90,y:2,width:64,height:22)
+            stepper.frame = NSRect(x:w-21,y:0,width:19,height:26)
+        }
+
+        func configure(_ next: GeoValue, enabled: Bool) {
+            if model?.label != next.label {
+                title.stringValue = next.label
+                for control in [slider,field,stepper] { control.setAccessibilityLabel(next.label) }
+            }
+            if model?.range != next.range {
+                stepper.minValue = Double(next.range.lowerBound)
+                stepper.maxValue = Double(next.range.upperBound)
+                slider.minValue = stepper.minValue
+                slider.maxValue = max(stepper.minValue+1,stepper.maxValue)
+            }
+            model = next
+            let editable = enabled && next.range.lowerBound < next.range.upperBound
+            for control in [slider,field,stepper] where control.isEnabled != editable {
+                control.isEnabled = editable
+            }
+            sync(next.value)
+        }
+
+        private func sync(_ value: Int) {
+            if slider.doubleValue != Double(value) { slider.doubleValue = Double(value) }
+            if stepper.integerValue != value { stepper.integerValue = value }
+            if field.currentEditor() == nil && field.stringValue != String(value) {
+                field.stringValue = String(value)
+            }
+        }
+        private func commit(_ raw: Int) {
+            guard let model, field.isEnabled else { return }
+            var n = min(model.range.upperBound,max(model.range.lowerBound,raw))
+            if model.edge && n > 0 && n < 50 { n = 50 }
+            if n != model.value { model.value = n }
+            sync(model.$value.wrappedValue)
+        }
+        @objc private func slide() { commit(Int(slider.doubleValue.rounded())) }
+        @objc private func step() {
+            let n = stepper.integerValue
+            commit(model?.edge == true && n == 49 ? 0 : n)
+        }
+        func controlTextDidEndEditing(_ notification: Notification) {
+            guard let model else { return }
+            commit(Int(field.stringValue.trimmingCharacters(in:.whitespaces)) ?? model.value)
+            field.stringValue = String(model.$value.wrappedValue)
         }
     }
 }
@@ -99,36 +164,51 @@ struct GeoEditor: View {
 
     private var blend: some View {
         VStack(alignment:.leading) {
-            Picker("Blend",selection:$section) {
+            Picker("Blend",selection:Binding(get:{section},set:{
+                NSApp.keyWindow?.makeFirstResponder(nil)
+                section = $0
+            })) {
                 Text("Edge").tag(0); Text("Shift / Mask").tag(1)
                 Text("Gamma").tag(2); Text("Offset / Corner").tag(3)
             }.pickerStyle(.segmented)
-            HStack(alignment:.top,spacing:14) {
-                switch section {
-                case 0:
-                    GeoSidesEditor(title:"Edge · 減光幅（出力 px）",sides:settings.edge,range:0...1920,edge:true)
-                    VStack(alignment:.leading) {
-                        GeoValue("Grid · px", settings.pitch,4...1024)
-                        Text("幅 0 で無効。左右 50〜1920 px、上下 50〜1200 px。")
-                        Text("入力の重なりは Video Wall の Overlap で調整します。")
-                    }.font(.callout)
-                case 1:
-                    GeoSidesEditor(title:"Shift · 補正後の辺から（px）",sides:settings.shift,range:-100...500)
-                    GeoSidesEditor(title:"Mask · 画面の辺から（px）",sides:settings.mask,range:-100...500)
-                case 2:
-                    GeoRGBEditor(title:"Transition · 220 = γ 2.20",rgb:settings.transition,range:90...300)
-                    GeoRGBEditor(title:"Gain · 100 = 等倍",rgb:settings.blendGain,range:0...200)
-                default:
-                    VStack {
-                        Picker("領域",selection:$region) {
-                            ForEach(0..<9,id:\.self) { i in
-                                Text(["左上","上","右上","左","中央","右","左下","下","右下"][i]).tag(i)
-                            }
-                        }
-                        GeoRGBEditor(title:"Offset · 黒レベル",rgb:settings.offsets[region],range:0...255)
-                    }
-                    GeoSidesEditor(title:"Corner · 中央領域の境界移動（px）",sides:settings.corner,range:-4096...4096)
+            ZStack(alignment:.top) {
+                ForEach(0..<4,id: \.self) { page in
+                    blendControls(page)
+                        .opacity(page == section ? 1 : 0)
+                        .allowsHitTesting(page == section)
+                        .accessibilityHidden(page != section)
+                        .disabled(page != section)
                 }
+            }
+        }
+    }
+
+    private func blendControls(_ page: Int) -> some View {
+        HStack(alignment:.top,spacing:14) {
+            switch page {
+            case 0:
+                GeoSidesEditor(title:"Edge · 減光幅（出力 px）",sides:settings.edge,range:0...1920,edge:true)
+                VStack(alignment:.leading) {
+                    GeoValue("Grid · px", settings.pitch,4...1024)
+                    Text("幅 0 で無効。左右 50〜1920 px、上下 50〜1200 px。")
+                    Text("入力の重なりは Video Wall の Overlap で調整します。")
+                }.font(.callout)
+            case 1:
+                GeoSidesEditor(title:"Shift · 補正後の辺から（px）",sides:settings.shift,range:-100...500)
+                GeoSidesEditor(title:"Mask · 画面の辺から（px）",sides:settings.mask,range:-100...500)
+            case 2:
+                GeoRGBEditor(title:"Transition · 220 = γ 2.20",rgb:settings.transition,range:90...300)
+                GeoRGBEditor(title:"Gain · 100 = 等倍",rgb:settings.blendGain,range:0...200)
+            default:
+                VStack {
+                    Picker("領域",selection:$region) {
+                        ForEach(0..<9,id:\.self) { i in
+                            Text(["左上","上","右上","左","中央","右","左下","下","右下"][i]).tag(i)
+                        }
+                    }
+                    GeoRGBEditor(title:"Offset · 黒レベル",rgb:settings.offsets[region],range:0...255)
+                }
+                GeoSidesEditor(title:"Corner · 中央領域の境界移動（px）",sides:settings.corner,range:-4096...4096)
             }
         }
     }
@@ -239,7 +319,7 @@ private struct GeoWarp: View {
                     Text("2×2").tag(2); Text("3×3").tag(3); Text("5×3").tag(5); Text("9×5").tag(9)
                 }.pickerStyle(.segmented)
                 Text("格子変更時はこの面の各点を初期化します。").font(.caption)
-                Stepper("Point  \(index+1) / \(g.points.count)",value:$selected,in:0...(g.points.count-1))
+                Stepper("Point  \(index+1) / \(g.points.count)",value:Binding(get:{index},set:{selected = $0}),in:0...(g.points.count-1))
                 GeoValue("X · px",axis(\.x),-600...600)
                 GeoValue("Y · px",axis(\.y),-400...400)
                 Button("選択点を戻す") { g.points[index] = .zero }

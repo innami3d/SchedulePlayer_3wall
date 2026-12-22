@@ -87,6 +87,14 @@ final class WallGPU {
     let pipeline: MTLRenderPipelineState
     let blank: MTLTexture
     var cache: CVMetalTextureCache?
+    // One immutable mesh per output. The preview and the projector share it.
+    private struct Mesh {
+        let panel: Panel
+        let buffer: MTLBuffer
+        let count: Int
+        let parameters: [SIMD4<Float>]
+    }
+    private var meshes: [Int:Mesh] = [:]
     init?() {
         guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue(),
               let t = d.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 1, height: 1, mipmapped: false)) else { return nil }
@@ -185,7 +193,7 @@ final class WallGPU {
     """
 
     func encode(_ buffer: MTLCommandBuffer, into texture: MTLTexture, input: MTLTexture?,
-                panel: Panel, fade: SIMD4<Float>, pattern: Bool, frame: Int, level: Float = 0) {
+                panel: Panel, fade: SIMD4<Float>, pattern: Bool, frame: Int, level: Float = 0, channel: Int = 0) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = texture
         pass.colorAttachments[0].loadAction = .clear
@@ -193,20 +201,26 @@ final class WallGPU {
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.setRenderPipelineState(pipeline)
-        let vertices = panel.geo?.vertices ?? panel.vertices
-        if vertices.count * 16 > 4096 {
-            guard let storage = device.makeBuffer(bytes: vertices, length: vertices.count * 16) else { encoder.endEncoding(); return }
-            encoder.setVertexBuffer(storage, offset: 0, index: 0)
-        } else { encoder.setVertexBytes(vertices, length: vertices.count * 16, index: 0) }
+        if meshes[channel]?.panel != panel {
+            let vertices = panel.geo?.vertices ?? panel.vertices
+            guard let storage = device.makeBuffer(bytes: vertices, length: vertices.count * 16) else {
+                encoder.endEncoding()
+                return
+            }
+            meshes[channel] = Mesh(panel:panel, buffer:storage, count:vertices.count/2,
+                                   parameters:panel.geo?.uniforms ?? [.zero])
+        }
+        guard let mesh = meshes[channel] else { encoder.endEncoding(); return }
+        encoder.setVertexBuffer(mesh.buffer, offset:0, index:0)
         var args = [fade, SIMD4<Float>(pattern ? 1 : 0, Float(frame % 1000000), level, input == nil ? 0 : 1),
                     SIMD4(Float(panel.left), Float(panel.right), Float(panel.curve), Float(panel.gamma)),
                     SIMD4(Float(panel.red*panel.gain), Float(panel.green*panel.gain), Float(panel.blue*panel.gain), Float(panel.lift)),
                     SIMD4(Float(panel.maskLeft), Float(panel.maskRight), Float(panel.maskTop), Float(panel.maskBottom))]
-        args += panel.geo?.uniforms ?? [.zero]
+        args += mesh.parameters
         args.append(SIMD4(Float(texture.width),Float(texture.height),0,0))
         encoder.setFragmentBytes(args, length: args.count * 16, index: 0)
         encoder.setFragmentTexture(input ?? blank, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count/2)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: mesh.count)
         encoder.endEncoding()
     }
 }
@@ -360,13 +374,13 @@ final class WallRenderer: ObservableObject {
             if slot < outputs.count, let images {
                 if copying {
                     gpu.encode(buffer, into:images.textures[slot], input:source, panel:panels[slot],
-                               fade:fade, pattern:pattern, frame:frame, level:level)
+                               fade:fade, pattern:pattern, frame:frame, level:level, channel:slot)
                     count += 1
                 }
                 continue
             }
             guard let layer = view.layer as? CAMetalLayer, let drawable = layer.nextDrawable() else { continue }
-            gpu.encode(buffer, into: drawable.texture, input: source, panel: panels[view.index], fade: fade, pattern: pattern, frame: frame, level: level)
+            gpu.encode(buffer, into: drawable.texture, input: source, panel: panels[view.index], fade: fade, pattern: pattern, frame: frame, level: level, channel:view.index)
             if slot < outputs.count {
                 drawable.addPresentedHandler { [weak self] shown in
                     let time = shown.presentedTime

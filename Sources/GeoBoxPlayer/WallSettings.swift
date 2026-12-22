@@ -8,12 +8,19 @@ struct WallPreview: NSViewRepresentable {
     func updateNSView(_ view: MTKView, context: Context) {}
 }
 
+@Observable
+final class MappingNavigation {
+    var selection = 0
+    var tab = 0
+}
+
 struct WallSettings: View {
     @ObservedObject var store: PlayerStore
     @ObservedObject var renderer: WallRenderer
     @ObservedObject var test: DisplayTest
-    @State private var selection = 0
-    @State private var tab = 0
+    @State var navigation = MappingNavigation()
+    private var selection: Int { navigation.selection }
+    private var tab: Int { navigation.tab }
     @State private var solo = false
     private func useDetectedSizes() {
         guard var g = renderer.panels[selection].geo else { return }
@@ -70,11 +77,17 @@ struct WallSettings: View {
                 Button("復旧") { store.engine.recoverWalls() }.disabled(!renderer.multi || renderer.active || renderer.expected == nil)
             }
             Divider()
-            Picker("調整対象", selection: $selection) {
+            Picker("調整対象", selection: Binding(get: { selection }, set: {
+                NSApp.keyWindow?.makeFirstResponder(nil)
+                navigation.selection = $0
+            })) {
                 ForEach(Wall.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
             }.pickerStyle(.segmented)
             HStack {
-                Picker("調整", selection:$tab) {
+                Picker("調整", selection:Binding(get: { tab }, set: {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    navigation.tab = $0
+                })) {
                     Text("Video Wall").tag(0)
                     Text("Anyplace").tag(1)
                     Text("Blend").tag(2)
@@ -86,29 +99,14 @@ struct WallSettings: View {
                     Text("グレー").tag(Float(0.5)); Text("暗部").tag(Float(0.05))
                 }.frame(width:145)
             }
-            ScrollView {
-                if tab != 5 {
-                    GeoEditor(panel:$renderer.panels[selection], tab:tab).id(selection)
-                    if tab == 0 {
-                        Button("選択面の基準解像度を取得") { useDetectedSizes() }
-                            .help("現在の素材と割り当て先から取得できた解像度のみ反映します。")
-                    }
-                } else {
-                    VStack(alignment:.leading,spacing:14) {
-                        HStack {
-                            Button("設定を保存…") { store.engine.saveProfile() }
-                            Button("設定を開く…") { store.engine.loadProfile() }.disabled(renderer.active || test.running)
-                        }
-                        Text("出力先がすべて未選択の場合は補正のみ保存します。読み込みは3画面送出を閉じてから行ってください。")
-                        HStack {
-                            Button("現在の3画面設定で自動起動") { store.engine.rememberMapping() }.disabled(!renderer.active)
-                            Button("自動起動を解除") {
-                                UserDefaults.standard.removeObject(forKey:PlaybackEngine.mappingKey)
-                                renderer.message = "次回は3面の自動送出を行いません"
-                            }
-                        }
-                        Text("自動起動は登録時の設定を復元します。設定変更後は再登録してください。")
-                    }
+            // Keep the five editors mounted so switching tabs only changes visibility.
+            ZStack(alignment:.top) {
+                ForEach([0,1,2,3,5],id: \.self) { page in
+                    editor(page)
+                        .opacity(page == tab ? 1 : 0)
+                        .allowsHitTesting(page == tab)
+                        .accessibilityHidden(page != tab)
+                        .disabled(page != tab)
                 }
             }
         }
@@ -119,5 +117,32 @@ struct WallSettings: View {
             if renderer.gpu == nil { renderer.message = "Metalを初期化できません" }
         }
         .onDisappear { renderer.pattern = false; renderer.level = 0 }
+    }
+    private func editor(_ page: Int) -> some View {
+        ScrollView {
+            if page != 5 {
+                GeoEditor(panel:$renderer.panels[selection], tab:page)
+                if page == 0 {
+                    Button("選択面の基準解像度を取得") { useDetectedSizes() }
+                        .help("現在の素材と割り当て先から取得できた解像度のみ反映します。")
+                }
+            } else {
+                VStack(alignment:.leading,spacing:14) {
+                    HStack {
+                        Button("設定を保存…") { store.engine.saveProfile() }
+                        Button("設定を開く…") { store.engine.loadProfile() }.disabled(renderer.active || test.running)
+                    }
+                    Text("出力先がすべて未選択の場合は補正のみ保存します。読み込みは3画面送出を閉じてから行ってください。")
+                    HStack {
+                        Button("現在の3画面設定で自動起動") { store.engine.rememberMapping() }.disabled(!renderer.active)
+                        Button("自動起動を解除") {
+                            UserDefaults.standard.removeObject(forKey:PlaybackEngine.mappingKey)
+                            renderer.message = "次回は3面の自動送出を行いません"
+                        }
+                    }
+                    Text("自動起動は登録時の設定を復元します。設定変更後は再登録してください。")
+                }
+            }
+        }
     }
 }

@@ -109,7 +109,9 @@ extension WallTests {
         window.isReleasedWhenClosed = false
         window.ignoresMouseEvents = true
         defer { window.close(); engine.controlWindowDidClose() }
-        window.contentView = NSHostingView(rootView:WallSettings(store:store,renderer:renderer,test:engine.displayTest))
+        let navigation = MappingNavigation()
+        let host = NSHostingView(rootView:WallSettings(store:store,renderer:renderer,test:engine.displayTest,navigation:navigation))
+        window.contentView = host
         window.center()
         window.orderBack(nil)
         window.displayIfNeeded()
@@ -120,5 +122,54 @@ extension WallTests {
         }
         XCTAssertGreaterThan(renderer.frame,0)
         XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start,5)
+        renderer.pattern = true
+        var tabTimes = [Int](), screenTimes = [Int]()
+        for _ in 0..<3 {
+            for tab in [1,2,3,5,0] {
+                for screen in [0,1,2] {
+                    let begin = CACurrentMediaTime()
+                    if screen == 0 { navigation.tab = tab }
+                    else { navigation.selection = (navigation.selection + 1) % 3 }
+                    host.layoutSubtreeIfNeeded()
+                    window.displayIfNeeded()
+                    CATransaction.flush()
+                    renderer.render(engine)
+                    try await Task.sleep(for:.milliseconds(17))
+                    let duration = CACurrentMediaTime() - begin
+                    if screen == 0 { tabTimes.append(Int(duration*1000)) }
+                    else { screenTimes.append(Int(duration*1000)) }
+                }
+            }
+        }
+        // Includes one 17 ms preview interval. Keep a generous bound for slower CI hosts.
+        for (kind,samples) in [("tab",tabTimes),("screen",screenTimes)] {
+            let sorted = samples.sorted()
+            print("mapping-ms",kind,sorted)
+            XCTAssertLessThan(sorted[sorted.count/2],150)
+        }
+    }
+}
+
+extension WallTests {
+    @MainActor func testMappingRowRebindsAndHonorsLock() throws {
+        var left = 0, right = 300
+        let row = GeoValue.Row(frame:CGRect(x:0,y:0,width:380,height:26))
+        let a = GeoValue("Left",Binding(get:{left},set:{left = $0}),0...1920,edge:true)
+        let b = GeoValue("Right",Binding(get:{right},set:{right = $0}),0...1920,edge:true)
+        row.configure(a,enabled:true)
+        let step = try XCTUnwrap(row.subviews.compactMap { $0 as? NSStepper }.first)
+        step.integerValue = 1
+        step.sendAction(step.action,to:step.target)
+        XCTAssertEqual(left,50)
+        row.configure(b,enabled:true)
+        let slider = try XCTUnwrap(row.subviews.compactMap { $0 as? NSSlider }.first)
+        XCTAssertEqual(slider.integerValue,300)
+        slider.doubleValue = 421.8
+        slider.sendAction(slider.action,to:slider.target)
+        XCTAssertEqual(right,422)
+        XCTAssertEqual(left,50)
+        row.configure(b,enabled:false)
+        XCTAssertFalse(slider.isEnabled)
+        XCTAssertFalse(step.isEnabled)
     }
 }
