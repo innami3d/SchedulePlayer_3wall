@@ -6,6 +6,20 @@ import MetalKit
 import SwiftUI
 
 struct Panel: Codable, Equatable {
+    var geo: GeoParameters?
+    var geoEnabled: Bool?
+    var activeGeo: GeoParameters? { geoEnabled == false ? nil : geo }
+
+    mutating func enableGeo(_ enabled: Bool, index: Int, input: CGSize?, outputSize: CGSize?) {
+        if enabled && geo == nil {
+            var g = GeoParameters()
+            g.panH = index + 1
+            if let input { g.inputW = Int(input.width); g.inputH = Int(input.height) }
+            if let outputSize { g.width = Int(outputSize.width); g.height = Int(outputSize.height) }
+            if g.valid { geo = g }
+        }
+        geoEnabled = enabled
+    }
     var lift: CGFloat = 0
     var gain: CGFloat = 1
     var red: CGFloat = 1
@@ -134,6 +148,45 @@ final class WallGPU {
             }
         }
         if (a[1].z > 0) rgb = float3(a[1].z);
+        if (a[5].w > 0) {
+            if (a[1].w == 0 && a[1].x == 0 && a[1].z == 0) return float4(0,0,0,1);
+            float2 pos = v.pos.xy/a[24].xy;
+            float4 screen = float4(pos.x,1-pos.x,pos.y,1-pos.y);
+            float4 local = float4(v.local.x,1-v.local.x,v.local.y,1-v.local.y);
+            if (any(screen < a[8]) || any(local < a[7])) return float4(0,0,0,1);
+            bool test = a[1].x > 0 || a[1].z > 0;
+            if (a[1].x > 0 && a[1].z == 0) {
+                float2 px = v.local*a[5].xy;
+                float2 cell = fmod(px,a[5].zz);
+                float2 line = max(float2(1),fwidth(px));
+                rgb = float3(any(cell<line) ? 1.0 : .03);
+            }
+            if (!test) {
+                if (any(v.uv<0) || any(v.uv>1)) return float4(0,0,0,1);
+                if (a[12].w != 0) {
+                    float2 stepUV = 1.0/float2(src.get_width(),src.get_height());
+                    float3 blur = (src.sample(s,v.uv+float2(stepUV.x,0)).rgb + src.sample(s,v.uv-float2(stepUV.x,0)).rgb
+                                 + src.sample(s,v.uv+float2(0,stepUV.y)).rgb + src.sample(s,v.uv-float2(0,stepUV.y)).rgb)*.25;
+                    rgb += a[12].w*(rgb-mix(a[0].rgb,blur,a[0].w));
+                }
+                float3 axis = normalize(float3(1));
+                float angle = a[14].z;
+                rgb = rgb*cos(angle) + cross(axis,rgb)*sin(angle) + axis*dot(axis,rgb)*(1-cos(angle));
+                rgb = mix(float3(dot(rgb,float3(.2126,.7152,.0722))),rgb,a[14].w);
+                rgb = (rgb-.5)*a[14].y + .5 + a[14].x;
+            }
+            float4 d = local-a[7];
+            float4 e = a[6];
+            float weight = edge(d.x,e.x,1)*edge(d.y,e.y,1)*edge(d.z,e.z,1)*edge(d.w,e.w,1);
+            float4 bounds = e+a[13];
+            int col = local.x<bounds.x ? 0 : (local.y<bounds.y ? 2 : 1);
+            int row = local.z<bounds.z ? 0 : (local.w<bounds.w ? 2 : 1);
+            float3 offset = a[15+row*3+col].rgb;
+            rgb = rgb*a[11].rgb + a[12].rgb;
+            float3 ramp = pow(float3(weight),1.0/a[9].rgb);
+            rgb *= ramp * mix(float3(1),a[10].rgb,4*weight*(1-weight));
+            return float4(saturate(rgb + offset*(1-rgb)),1);
+        }
         float weight = edge(v.local.x, a[2].x, a[2].z) * edge(1-v.local.x, a[2].y, a[2].z);
         if (v.local.x < a[4].x || 1-v.local.x < a[4].y ||
             v.local.y < a[4].z || 1-v.local.y < a[4].w) return float4(0,0,0,1);
@@ -153,12 +206,17 @@ final class WallGPU {
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.setRenderPipelineState(pipeline)
-        let vertices = panel.vertices
-        encoder.setVertexBytes(vertices, length: vertices.count * 16, index: 0)
-        let args = [fade, SIMD4<Float>(pattern ? 1 : 0, Float(frame % 1000000), level, 0),
+        let vertices = panel.activeGeo?.vertices ?? panel.vertices
+        if vertices.count * 16 > 4096 {
+            guard let storage = device.makeBuffer(bytes: vertices, length: vertices.count * 16) else { encoder.endEncoding(); return }
+            encoder.setVertexBuffer(storage, offset: 0, index: 0)
+        } else { encoder.setVertexBytes(vertices, length: vertices.count * 16, index: 0) }
+        var args = [fade, SIMD4<Float>(pattern ? 1 : 0, Float(frame % 1000000), level, input == nil ? 0 : 1),
                     SIMD4(Float(panel.left), Float(panel.right), Float(panel.curve), Float(panel.gamma)),
                     SIMD4(Float(panel.red*panel.gain), Float(panel.green*panel.gain), Float(panel.blue*panel.gain), Float(panel.lift)),
                     SIMD4(Float(panel.maskLeft), Float(panel.maskRight), Float(panel.maskTop), Float(panel.maskBottom))]
+        args += panel.activeGeo?.uniforms ?? [.zero]
+        args.append(SIMD4(Float(texture.width),Float(texture.height),0,0))
         encoder.setFragmentBytes(args, length: args.count * 16, index: 0)
         encoder.setFragmentTexture(input ?? blank, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count/2)

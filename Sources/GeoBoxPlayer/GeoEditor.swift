@@ -1,0 +1,247 @@
+import SwiftUI
+
+private struct GeoValue: View {
+    let label: String
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    let edge: Bool
+    init(_ label: String, _ value: Binding<Int>, _ range: ClosedRange<Int>, edge: Bool = false) {
+        self.label = label; _value = value; self.range = range; self.edge = edge
+    }
+    private var accepted: Binding<Int> {
+        Binding(get: { value }, set: { number in
+            let n = min(range.upperBound,max(range.lowerBound,number))
+            value = edge && n < 50 ? (n == 0 ? 0 : 50) : n
+        })
+    }
+    var body: some View {
+        HStack(spacing:6) {
+            Text(label).frame(width:105,alignment:.leading)
+            Slider(value:Binding(get:{ Double(value) },set:{ accepted.wrappedValue = Int($0.rounded()) }),
+                   in:Double(range.lowerBound)...Double(max(range.lowerBound+1,range.upperBound)),step:1)
+                .disabled(range.lowerBound == range.upperBound)
+            TextField(label,value:accepted,format:.number.grouping(.never))
+                .monospacedDigit().multilineTextAlignment(.trailing).frame(width:64)
+            Stepper(label) {
+                accepted.wrappedValue = edge && value == 0 ? 50 : value+1
+            } onDecrement: {
+                accepted.wrappedValue = edge && value == 50 ? 0 : value-1
+            }.labelsHidden()
+        }
+    }
+}
+
+private struct GeoSidesEditor: View {
+    let title: String
+    @Binding var sides: GeoSides
+    let range: ClosedRange<Int>
+    var edge = false
+    var body: some View {
+        GroupBox(title) {
+            VStack {
+                GeoValue("Left", $sides.left,range,edge:edge)
+                GeoValue("Right", $sides.right,range,edge:edge)
+                GeoValue("Top", $sides.top,edge ? 0...1200 : range,edge:edge)
+                GeoValue("Bottom", $sides.bottom,edge ? 0...1200 : range,edge:edge)
+            }.padding(5)
+        }
+    }
+}
+
+private struct GeoRGBEditor: View {
+    let title: String
+    @Binding var rgb: GeoRGB
+    let range: ClosedRange<Int>
+    var body: some View {
+        GroupBox(title) {
+            VStack {
+                GeoValue("Red", $rgb.r,range)
+                GeoValue("Green", $rgb.g,range)
+                GeoValue("Blue", $rgb.b,range)
+            }.padding(5)
+        }
+    }
+}
+
+struct GeoEditor: View {
+    @Binding var panel: Panel
+    let tab: Int
+    @State private var section = 0
+    @State private var region = 4
+    @State private var notice = ""
+    private var settings: Binding<GeoParameters> {
+        Binding(get: { panel.geo ?? GeoParameters() }, set: { next in
+            var value = next
+            value.panH = min(value.panH,value.zoomH)
+            value.panV = min(value.panV,value.zoomV)
+            guard value.valid else {
+                notice = "切り出し範囲か格子点の位置が不正なため、直前の設定を保持しました。"
+                return
+            }
+            notice = ""
+            panel.geo = value
+        })
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            if !notice.isEmpty { Text(notice).foregroundStyle(.orange) }
+            switch tab {
+            case 0: GeoVideoWall(g:settings)
+            case 1: GeoWarp(g:settings)
+            case 2: blend
+            default: color
+            }
+        }.padding(.vertical,4)
+    }
+
+    private var blend: some View {
+        VStack(alignment:.leading) {
+            Picker("Blend",selection:$section) {
+                Text("Edge").tag(0); Text("Shift / Mask").tag(1)
+                Text("Gamma").tag(2); Text("Offset / Corner").tag(3)
+            }.pickerStyle(.segmented)
+            HStack(alignment:.top,spacing:14) {
+                switch section {
+                case 0:
+                    GeoSidesEditor(title:"Edge · 減光幅（出力 px）",sides:settings.edge,range:0...1920,edge:true)
+                    VStack(alignment:.leading) {
+                        GeoValue("Grid · px", settings.pitch,4...1024)
+                        Text("幅 0 で無効。左右 50〜1920 px、上下 50〜1200 px。")
+                        Text("入力の重なりは Video Wall の Overlap で調整します。")
+                    }.font(.callout)
+                case 1:
+                    GeoSidesEditor(title:"Shift · 補正後の辺から（px）",sides:settings.shift,range:-100...500)
+                    GeoSidesEditor(title:"Mask · 画面の辺から（px）",sides:settings.mask,range:-100...500)
+                case 2:
+                    GeoRGBEditor(title:"Transition · 220 = γ 2.20",rgb:settings.transition,range:90...300)
+                    GeoRGBEditor(title:"Gain · 100 = 等倍",rgb:settings.blendGain,range:0...200)
+                default:
+                    VStack {
+                        Picker("領域",selection:$region) {
+                            ForEach(0..<9,id:\.self) { i in
+                                Text(["左上","上","右上","左","中央","右","左下","下","右下"][i]).tag(i)
+                            }
+                        }
+                        GeoRGBEditor(title:"Offset · 黒レベル",rgb:settings.offsets[region],range:0...255)
+                    }
+                    GeoSidesEditor(title:"Corner · 中央領域の境界移動（px）",sides:settings.corner,range:-4096...4096)
+                }
+            }
+        }
+    }
+
+    private var color: some View {
+        HStack(alignment:.top,spacing:14) {
+            GroupBox("Picture · 50 = 標準") {
+                VStack {
+                    GeoValue("Brightness",settings.brightness,0...100)
+                    GeoValue("Contrast",settings.contrast,0...100)
+                    GeoValue("Hue",settings.hue,0...100)
+                    GeoValue("Saturation",settings.saturation,0...100)
+                    GeoValue("Sharpness",settings.sharpness,0...100)
+                }.padding(5)
+            }
+            VStack {
+                GeoRGBEditor(title:"Color Gain · 100 = 等倍",rgb:settings.colorGain,range:0...200)
+                GeoRGBEditor(title:"Color Offset",rgb:settings.colorOffset,range:-255...255)
+            }
+        }
+    }
+}
+
+private struct GeoVideoWall: View {
+    @Binding var g: GeoParameters
+    private func move(_ x:Int,_ y:Int) {
+        var next = g
+        next.overlap.left += x; next.overlap.right -= x
+        next.overlap.top += y; next.overlap.bottom -= y
+        g = next
+    }
+    var body: some View {
+        VStack(alignment:.leading) {
+            HStack(alignment:.top,spacing:14) {
+                GroupBox("Zoom · 分割数 / Pan · 表示位置") {
+                    VStack {
+                        GeoValue("Zoom H",$g.zoomH,1...15)
+                        GeoValue("Zoom V",$g.zoomV,1...15)
+                        GeoValue("Pan H",$g.panH,1...g.zoomH)
+                        GeoValue("Pan V",$g.panV,1...g.zoomV)
+                    }.padding(5)
+                }
+                GeoSidesEditor(title:"Overlap · 入力 px",sides:$g.overlap,range:-1800...1800)
+            }
+            HStack {
+                Text("Position · 1 px")
+                Button("←") { move(-1,0) }; Button("→") { move(1,0) }
+                Button("↑") { move(0,-1) }; Button("↓") { move(0,1) }
+                Spacer()
+                Text("基準解像度  入力 \(g.inputW)×\(g.inputH)  /  出力 \(g.width)×\(g.height)").monospacedDigit()
+            }
+            DisclosureGroup("基準解像度を変更") {
+                HStack(spacing:14) {
+                    VStack {
+                        GeoValue("入力幅",$g.inputW,1...16384)
+                        GeoValue("入力高さ",$g.inputH,1...16384)
+                    }
+                    VStack {
+                        GeoValue("出力幅",$g.width,1...16384)
+                        GeoValue("出力高さ",$g.height,1...16384)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct GeoWarp: View {
+    @Binding var g: GeoParameters
+    @State private var selected = 0
+    private var index: Int { min(selected,g.points.count-1) }
+    private func axis(_ key: WritableKeyPath<CGPoint,CGFloat>) -> Binding<Int> {
+        Binding(get:{ Int(g.points[index][keyPath:key]) },set:{ g.points[index][keyPath:key] = CGFloat($0) })
+    }
+    var body: some View {
+        HStack(spacing:18) {
+            GeometryReader { geo in
+                let w = geo.size.width, h = geo.size.height
+                ZStack(alignment:.topLeading) {
+                    Color.black
+                    Path { path in
+                        for i in g.points.indices {
+                            let p = g.point(i)
+                            let start = CGPoint(x:p.x*w,y:p.y*h)
+                            for j in [i+1,i+g.columns] where j < g.points.count && (j != i+1 || j%g.columns != 0) {
+                                let q = g.point(j)
+                                path.move(to:start); path.addLine(to:CGPoint(x:q.x*w,y:q.y*h))
+                            }
+                        }
+                    }.stroke(Color.white.opacity(0.6))
+                    ForEach(g.points.indices,id:\.self) { i in
+                        Circle().fill(index == i ? .orange : .cyan).frame(width:13,height:13)
+                            .position(x:g.point(i).x*w,y:g.point(i).y*h)
+                            .gesture(DragGesture(minimumDistance:0,coordinateSpace:.named("warp")).onChanged { event in
+                                guard w>0,h>0,i<g.points.count else { return }
+                                selected = i
+                                let x = ((event.location.x/w-g.origin(i).x)*CGFloat(g.width)).rounded()
+                                let y = ((event.location.y/h-g.origin(i).y)*CGFloat(g.height)).rounded()
+                                g.points[i] = CGPoint(x:min(600,max(-600,x)),y:min(400,max(-400,y)))
+                            })
+                    }
+                }.coordinateSpace(name:"warp").clipped(antialiased:false)
+            }.frame(width:320,height:180).padding(8)
+            VStack(alignment:.leading) {
+                Picker("格子",selection:Binding(get:{g.columns},set:{ n in
+                    var next = g; next.resize(n); selected = 0; g = next
+                })) {
+                    Text("2×2").tag(2); Text("3×3").tag(3); Text("5×3").tag(5); Text("9×5").tag(9)
+                }.pickerStyle(.segmented)
+                Text("格子変更時はこの面の各点を初期化します。").font(.caption)
+                Stepper("Point  \(index+1) / \(g.points.count)",value:$selected,in:0...(g.points.count-1))
+                GeoValue("X · px",axis(\.x),-600...600)
+                GeoValue("Y · px",axis(\.y),-400...400)
+                Button("選択点を戻す") { g.points[index] = .zero }
+            }
+        }
+    }
+}

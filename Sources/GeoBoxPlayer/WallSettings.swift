@@ -16,6 +16,17 @@ struct WallSettings: View {
     @State private var tab = 0
     @State private var overlap: CGFloat = 0.1
     @State private var solo = false
+    private var useGeo: Bool { renderer.panels[selection].activeGeo != nil }
+
+    private func enableGeo(_ enabled: Bool) {
+        let input = renderer.source.map { CGSize(width:$0.width,height:$0.height) }
+        let id = test.route.assignments[Wall.allCases[selection]]
+        let screen = test.targets.first { $0.id == id }?.screen
+        let output = screen.map { $0.convertRectToBacking($0.frame).size }
+        renderer.panels[selection].enableGeo(enabled,index:selection,input:input,outputSize:output)
+        tab = 0
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -53,9 +64,30 @@ struct WallSettings: View {
                 Button("復旧") { store.engine.recoverWalls() }.disabled(!renderer.multi || renderer.active || renderer.expected == nil)
             }
             Divider()
-            Picker("調整対象", selection: $selection) {
-                ForEach(Wall.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
-            }.pickerStyle(.segmented)
+            HStack {
+                Picker("調整対象", selection: $selection) {
+                    ForEach(Wall.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+                }.pickerStyle(.segmented)
+                Toggle("GeoBox方式", isOn: Binding(get: { useGeo }, set: { enableGeo($0) }))
+                    .toggleStyle(.switch)
+                    .help("選択面だけを切り替えます。通常方式とGeoBox方式の値はそれぞれ保持します。")
+            }
+            .onChange(of: selection) { _, _ in tab = 0 }
+            if useGeo {
+                HStack {
+                    Picker("調整", selection:$tab) {
+                        Text("Video Wall").tag(0)
+                        Text("Anyplace").tag(1)
+                        Text("Blend").tag(2)
+                        Text("Color").tag(3)
+                        Text("会場設定").tag(5)
+                    }.pickerStyle(.segmented)
+                    Picker("確認", selection:$renderer.level) {
+                        Text("通常").tag(Float(0)); Text("白").tag(Float(1))
+                        Text("グレー").tag(Float(0.5)); Text("暗部").tag(Float(0.05))
+                    }.frame(width:145)
+                }
+            } else {
             Picker("調整", selection: $tab) {
                 Text("入出力").tag(0)
                 Text("四隅").tag(1)
@@ -64,7 +96,11 @@ struct WallSettings: View {
                 Text("色・マスク").tag(4)
                 Text("会場設定").tag(5)
             }.pickerStyle(.segmented)
+            }
             ScrollView {
+                if useGeo && tab != 5 {
+                    GeoEditor(panel:$renderer.panels[selection], tab:tab).id(selection)
+                } else {
                 if tab == 0 { MappingEditor(panel: $renderer.panels[selection], selection: selection) }
                 if tab == 5 {
                     VStack(alignment:.leading,spacing:14) {
@@ -99,9 +135,9 @@ struct WallSettings: View {
                         }
                         VStack {
                             Adjust("重なり率", $overlap, 0...0.5)
-                            Button("横長素材の入力範囲と左右幅を3面に設定") {
+                            Button("通常方式の面に入力範囲と左右幅を設定") {
                                 let next = Panel.panorama(overlap)
-                                for i in 0..<3 {
+                                for i in 0..<3 where renderer.panels[i].activeGeo == nil {
                                     renderer.panels[i].crop = next[i].crop
                                     renderer.panels[i].left = next[i].left
                                     renderer.panels[i].right = next[i].right
@@ -112,6 +148,7 @@ struct WallSettings: View {
                     }
                 }
                 if tab == 1 { CornerEditor(panel: $renderer.panels[selection]).id(selection) }
+                }
             }
         }
         .padding(20).frame(minWidth: 850, minHeight: 620)

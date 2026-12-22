@@ -38,7 +38,7 @@ struct WallProfile: Codable, Equatable {
 
 extension Panel {
     var valid: Bool {
-        guard Self.validCrop(crop), crop.size.width >= 0.001, crop.size.height >= 0.001,
+        guard geo?.valid != false, Self.validCrop(crop), crop.size.width >= 0.001, crop.size.height >= 0.001,
               (0.001...2).contains(output.size.width), (0.001...2).contains(output.size.height),
               (-1...1).contains(output.origin.x), (-1...1).contains(output.origin.y),
               Self.convex(corners), Self.validMesh(mesh),
