@@ -17,6 +17,27 @@ struct GeoRGB: Codable, Equatable {
     }
 }
 
+// Map the source into a rectangle on the original canvas. Offsets are
+// fractions of that canvas so all three channels sample the same seam.
+struct GeoFraming: Codable, Equatable {
+    var zoomX = 100.0, zoomY = 100.0
+    var x = 0.0, y = 0.0
+
+    var valid: Bool {
+        (1...1600).contains(zoomX) && (1...1600).contains(zoomY)
+            && abs(x) <= 4 && abs(y) <= 4
+    }
+
+    func sample(_ rect: CGRect) -> CGRect {
+        guard self != GeoFraming() else { return rect }
+        let sx = 100 / zoomX, sy = 100 / zoomY
+        return CGRect(x: 0.5 + (rect.minX - 0.5 - x) * sx,
+                      y: 0.5 + (rect.minY - 0.5 - y) * sy,
+                      width: rect.width * sx, height: rect.height * sy)
+    }
+
+}
+
 struct GeoParameters: Codable, Equatable {
     static func rounded(_ value: Double) -> Double {
         (value * 100).rounded() / 100
@@ -34,7 +55,21 @@ struct GeoParameters: Codable, Equatable {
     var columns = 2
     var rows: Int { columns == 9 ? 5 : min(3,columns) }
     var points = Array(repeating:CGPoint.zero,count:4)
+    // Missing keys in pre-Build 13 projects mean identity.
+    var wallFrame: GeoFraming?
+    var panelFrame: GeoFraming?
+
     var crop: CGRect {
+        (wallFrame ?? GeoFraming()).sample(panelCrop)
+    }
+    var panelCrop: CGRect {
+        let base = baseCrop
+        guard let panelFrame else { return base }
+        let local = panelFrame.sample(CGRect(x:0,y:0,width:1,height:1))
+        return CGRect(x:base.minX + local.minX * base.width, y:base.minY + local.minY * base.height,
+                      width:local.width * base.width, height:local.height * base.height)
+    }
+    var baseCrop: CGRect {
         let w = CGFloat(inputW)/CGFloat(zoomH), h = CGFloat(inputH)/CGFloat(zoomV)
         return CGRect(x:(CGFloat(panH-1)*w-CGFloat(overlap.left))/CGFloat(inputW),
                       y:(CGFloat(panV-1)*h-CGFloat(overlap.top))/CGFloat(inputH),
@@ -56,7 +91,8 @@ struct GeoParameters: Codable, Equatable {
         guard [inputW,inputH,width,height].allSatisfy({ (1...16384).contains($0) }),
               (1...15).contains(zoomH), (1...15).contains(zoomV),
               (1...zoomH).contains(panH), (1...zoomV).contains(panV),
-              overlap.values.allSatisfy({ abs($0) <= 1800 }), crop.size.width > 0, crop.size.height > 0,
+              wallFrame?.valid != false, panelFrame?.valid != false,
+              overlap.values.allSatisfy({ abs($0) <= 1800 }), baseCrop.size.width > 0, baseCrop.size.height > 0,
               edge.values.enumerated().allSatisfy({ i,v in v == 0 || (50...(i < 2 ? 1920 : 1200)).contains(v) }),
               (mask.values+shift.values).allSatisfy({ (-100...500).contains($0) }),
               corner.values.allSatisfy({ abs($0) <= 4096 }),
@@ -156,5 +192,56 @@ extension Panel {
         }
         if !g.valid { g.resize(2) }
         return g
+    }
+}
+
+enum GeoFit: String, CaseIterable {
+    case height = "上下を収める"
+    case inset = "高さ95%"
+    case width = "左右を収める"
+    case fit = "全体表示"
+    case fill = "画面を埋める"
+    case stretch = "縦横を合わせる"
+}
+
+extension GeoParameters {
+    // For a horizontal wall, keep the full height inside the common vertical
+    // area. Use the reference panel's pixel density at the blended seam.
+    func fitted(_ mode: GeoFit, wall: [GeoParameters]?) -> GeoFraming? {
+        var result: GeoFraming
+        let bounds: CGRect
+        let aspect: Double
+        let local: CGRect?
+        let pixelAspect = Double(inputW) / Double(inputH) * Double(height) / Double(width)
+        if let wall {
+            let crops = wall.map { $0.panelCrop }
+            guard let left = crops.map({ $0.minX }).min(), let right = crops.map({ $0.maxX }).max(),
+                  let top = crops.map({ $0.minY }).max(), let bottom = crops.map({ $0.maxY }).min(),
+                  right > left, bottom > top || mode == .width else { return nil }
+            bounds = CGRect(x:left,y:top,width:right-left,height:max(0,bottom-top))
+            aspect = pixelAspect * panelCrop.width / panelCrop.height
+            result = wallFrame ?? GeoFraming()
+            local = nil
+        } else {
+            bounds = CGRect(x:0,y:0,width:1,height:1)
+            aspect = pixelAspect
+            result = panelFrame ?? GeoFraming()
+            local = (wallFrame ?? GeoFraming()).sample(baseCrop)
+        }
+        var w = bounds.width, h = bounds.height
+        if mode == .fit || mode == .fill {
+            h = mode == .fit ? min(h,w/aspect) : max(h,w/aspect)
+            w = h * aspect
+        }
+        if mode == .inset { h *= 0.95 }
+        if mode != .height && mode != .inset {
+            result.zoomX = w * (local?.width ?? 1) * 100
+            result.x = local.map { w * ($0.midX - 0.5) } ?? (bounds.midX - 0.5)
+        }
+        if mode != .width {
+            result.zoomY = h * (local?.height ?? 1) * 100
+            result.y = local.map { h * ($0.midY - 0.5) } ?? (bounds.midY - 0.5)
+        }
+        return result.valid ? result : nil
     }
 }

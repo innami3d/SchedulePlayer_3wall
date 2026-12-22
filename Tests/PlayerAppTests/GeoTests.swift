@@ -207,3 +207,52 @@ extension WallTests {
         XCTAssertFalse(g.valid)
     }
 }
+
+extension WallTests {
+    func testFramingKeepsSeamsAndFits4KHeight() throws {
+        var wall = Panel.geoThirds().compactMap { $0.geo }
+        for i in wall.indices {
+            wall[i].overlap = GeoSides(left:100,right:100,top:-120,bottom:-60)
+            wall[i].edge.right = 160
+        }
+        let original = wall
+        let fit = try XCTUnwrap(wall[1].fitted(.height,wall:wall))
+        for i in wall.indices {
+            wall[i].wallFrame = fit
+            XCTAssertEqual(wall[i].crop.minY,0,accuracy:1e-9)
+            XCTAssertEqual(wall[i].crop.maxY,1,accuracy:1e-9)
+            XCTAssertEqual(wall[i].crop.minX,original[i].crop.minX,accuracy:1e-9)
+            XCTAssertEqual(wall[i].uniforms,original[i].uniforms)
+            XCTAssertTrue(wall[i].valid)
+        }
+        let frame = GeoFraming(zoomX:123.45,zoomY:91.25,x:0.02,y:-0.06)
+        wall[0].wallFrame = frame
+        wall[1].wallFrame = frame
+        XCTAssertEqual(wall[0].crop.midX + wall[0].crop.width * 640/1480,
+                       wall[1].crop.midX - wall[1].crop.width * 640/1480,accuracy:1e-9)
+    }
+
+    func testFitFillAndLocalFraming() throws {
+        let wall = Panel.geoThirds().compactMap { $0.geo }
+        var center = wall[1]
+        center.wallFrame = try XCTUnwrap(center.fitted(.inset,wall:wall))
+        XCTAssertEqual(center.crop.minY * -0.95,0.025,accuracy:1e-8)
+        XCTAssertEqual(center.crop.width,1.0/3,accuracy:1e-8)
+        let fit = try XCTUnwrap(center.fitted(.fit,wall:wall))
+        XCTAssertEqual(fit.zoomX,100.0/3,accuracy:1e-8)
+        XCTAssertEqual(fit.zoomY,100,accuracy:1e-8)
+        let fill = try XCTUnwrap(center.fitted(.fill,wall:wall))
+        XCTAssertEqual(fill.zoomY,300,accuracy:1e-8)
+        center.wallFrame = GeoFraming(zoomX:120,zoomY:90,x:0.1,y:0.05)
+        center.panelFrame = try XCTUnwrap(center.fitted(.stretch,wall:nil))
+        XCTAssertEqual(center.crop.minX,0,accuracy:1e-9)
+        XCTAssertEqual(center.crop.minY,0,accuracy:1e-9)
+        XCTAssertEqual(center.crop.width,1,accuracy:1e-9)
+        XCTAssertEqual(center.crop.height,1,accuracy:1e-9)
+        center.panelFrame?.zoomY = 0
+        XCTAssertFalse(center.valid)
+        let old = try JSONEncoder().encode(wall[0])
+        XCTAssertFalse(String(decoding:old,as:UTF8.self).contains("wallFrame"))
+        XCTAssertEqual(try JSONDecoder().decode(GeoParameters.self,from:old).crop,wall[0].baseCrop)
+    }
+}

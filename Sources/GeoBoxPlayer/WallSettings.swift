@@ -47,7 +47,7 @@ struct WallSettings: View {
                 Spacer()
                 Toggle("互換表示", isOn:$renderer.compatibility)
                     .help("外部3面が黒い場合に使用。画像転送の負荷が増えます。")
-                Toggle("選択面のみ", isOn: $solo)
+                Toggle("選択面を拡大プレビュー", isOn: $solo)
                 Toggle("移動グリッド", isOn: $renderer.pattern).disabled(renderer.level > 0)
                 if renderer.level > 0 { Button("単色解除") { renderer.level = 0 } }
 
@@ -121,6 +121,11 @@ struct WallSettings: View {
     private func editor(_ page: Int) -> some View {
         ScrollView {
             if page != 5 {
+                if page == 0 {
+                    FramingEditor(panels:$renderer.panels, selection:selection)
+                    Divider()
+                    Text("選択面の分割と重なり").font(.headline)
+                }
                 GeoEditor(panel:$renderer.panels[selection], tab:page)
                 if page == 0 {
                     Button("選択面の基準解像度を取得") { useDetectedSizes() }

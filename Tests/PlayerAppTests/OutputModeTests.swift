@@ -56,6 +56,10 @@ extension OutputModeTests {
         let store = PlayerStore(restoreLastProject:false)
         store.fileURL = url
         let walls = store.engine.walls
+        for i in 0..<3 {
+            walls.panels[i].geo?.wallFrame = GeoFraming(zoomX:120.3,zoomY:98.6,x:-0.1,y:0.03)
+        }
+        walls.panels[1].geo?.panelFrame = GeoFraming(zoomX:95.55,zoomY:110,x:0.03,y:0.04)
         walls.panels[0].geo?.edge.right = 200.45
         walls.panels[1].geo?.mask.left = 120.5
         walls.panels[2].geo?.transition.r = 100.01

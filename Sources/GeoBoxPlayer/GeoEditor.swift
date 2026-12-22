@@ -251,15 +251,6 @@ struct GeoEditor: View {
 
 private struct GeoVideoWall: View {
     @Binding var g: GeoParameters
-    @State private var step = 1.0
-    private func move(_ x:Double,_ y:Double) {
-        var next = g
-        next.overlap.left = GeoParameters.rounded(g.overlap.left + x * step)
-        next.overlap.right = GeoParameters.rounded(g.overlap.right - x * step)
-        next.overlap.top = GeoParameters.rounded(g.overlap.top + y * step)
-        next.overlap.bottom = GeoParameters.rounded(g.overlap.bottom - y * step)
-        g = next
-    }
     var body: some View {
         VStack(alignment:.leading) {
             HStack(alignment:.top,spacing:14) {
@@ -273,17 +264,7 @@ private struct GeoVideoWall: View {
                 }
                 GeoSidesEditor(title:"Overlap · 入力 px",sides:$g.overlap,range:-1800...1800)
             }
-            HStack {
-                Picker("Position · px",selection:$step) {
-                    Text("1").tag(1.0)
-                    Text("0.1").tag(0.1)
-                    Text("0.01").tag(0.01)
-                }.pickerStyle(.segmented).frame(width:220)
-                Button("←") { move(-1,0) }; Button("→") { move(1,0) }
-                Button("↑") { move(0,-1) }; Button("↓") { move(0,1) }
-                Spacer()
-                Text("基準解像度  入力 \(g.inputW)×\(g.inputH)  /  出力 \(g.width)×\(g.height)").monospacedDigit()
-            }
+            Text("基準解像度  入力 \(g.inputW)×\(g.inputH)  /  出力 \(g.width)×\(g.height)").monospacedDigit()
             DisclosureGroup("基準解像度を変更") {
                 HStack(spacing:14) {
                     VStack {
@@ -349,5 +330,115 @@ private struct GeoWarp: View {
                 Button("選択点を戻す") { g.points[index] = .zero }
             }
         }
+    }
+}
+
+struct FramingEditor: View {
+    @Binding var panels: [Panel]
+    let selection: Int
+    @State private var all = true
+    @State private var linked = false
+    @State private var step = 1.0
+    @State private var notice = ""
+
+    private var g: GeoParameters { panels[selection].geo ?? GeoParameters() }
+    private var current: GeoFraming { (all ? g.wallFrame : g.panelFrame) ?? GeoFraming() }
+    private var w: Double { Double(all ? g.inputW : g.width) }
+    private var h: Double { Double(all ? g.inputH : g.height) }
+
+    private func apply(_ value: GeoFraming?) {
+        guard let value, value.valid else {
+            notice = "調整範囲外です。分割・重なりや倍率を確認してください。"
+            return
+        }
+        var next = panels
+        if all {
+            for i in next.indices { next[i].geo?.wallFrame = value == GeoFraming() ? nil : value }
+        } else {
+            next[selection].geo?.panelFrame = value == GeoFraming() ? nil : value
+        }
+        notice = ""
+        if next != panels { panels = next }
+    }
+    private func zoom(_ horizontal: Bool) -> Binding<Double> {
+        Binding(get: { horizontal ? current.zoomX : current.zoomY }, set: { n in
+            var next = current
+            let factor = n / (horizontal ? next.zoomX : next.zoomY)
+            if linked {
+                next.zoomX *= factor
+                next.zoomY *= factor
+            }
+            if horizontal { next.zoomX = n } else { next.zoomY = n }
+            apply(next)
+        })
+    }
+    private func position(_ horizontal: Bool) -> Binding<Double> {
+        Binding(get: { horizontal ? current.x * w : current.y * h }, set: { n in
+            var next = current
+            if horizontal { next.x = n / w } else { next.y = n / h }
+            apply(next)
+        })
+    }
+    private func move(_ dx: Double, _ dy: Double) {
+        var next = current
+        next.x += dx * step / w
+        next.y += dy * step / h
+        apply(next)
+    }
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Picker("位置・倍率", selection:Binding(get:{ all },set:{
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    all = $0
+                    notice = ""
+                })) {
+                    Text("3面全体").tag(true)
+                    Text("選択面のみ").tag(false)
+                }.pickerStyle(.segmented).frame(width:280)
+                Toggle("縦横比を固定",isOn:$linked)
+                    .help("手動で倍率を変更するとき、現在の横と縦の倍率の比を維持します。")
+                Spacer()
+                Button("位置をゼロに") {
+                    var next = current
+                    next.x = 0; next.y = 0
+                    apply(next)
+                }
+                Button("位置・倍率を戻す") { apply(GeoFraming()) }
+            }
+            HStack {
+                ForEach(GeoFit.allCases,id: \.self) { mode in
+                    Button(mode.rawValue) {
+                        NSApp.keyWindow?.makeFirstResponder(nil)
+                        apply(g.fitted(mode,wall:all ? panels.compactMap { $0.geo } : nil))
+                    }
+                }
+            }
+            HStack(spacing:14) {
+                VStack {
+                    GeoValue("横倍率 %",zoom(true),1...1600)
+                    GeoValue("縦倍率 %",zoom(false),1...1600)
+                }
+                VStack {
+                    GeoValue("位置 X · px",position(true),(-4*w)...(4*w))
+                    GeoValue("位置 Y · px",position(false),(-4*h)...(4*h))
+                }
+            }
+            HStack {
+                Picker("移動量 · px",selection:$step) {
+                    Text("10").tag(10.0)
+                    Text("1").tag(1.0)
+                    Text("0.1").tag(0.1)
+                    Text("0.01").tag(0.01)
+                }.pickerStyle(.segmented).frame(width:255)
+                Button("←") { move(-1,0) }; Button("→") { move(1,0) }
+                Button("↑") { move(0,-1) }; Button("↓") { move(0,1) }
+                Text(all ? "入力基準 · 3面を一緒に移動" : "出力基準 · 選択面の映像を移動").font(.caption)
+            }
+            if g.wallFrame != nil || g.panelFrame != nil {
+                Text("分割・ブレンド設定は保持されます。移動グリッドと単色を解除して素材で確認してください。").font(.caption).foregroundStyle(.secondary)
+            }
+            if !notice.isEmpty { Text(notice).foregroundStyle(.orange) }
+        }.padding(.vertical,4)
     }
 }
