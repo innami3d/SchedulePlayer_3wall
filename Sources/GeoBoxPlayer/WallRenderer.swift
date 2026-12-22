@@ -192,25 +192,25 @@ final class WallGPU {
     }
     """
 
-    func encode(_ buffer: MTLCommandBuffer, into texture: MTLTexture, input: MTLTexture?,
-                panel: Panel, fade: SIMD4<Float>, pattern: Bool, frame: Int, level: Float = 0, channel: Int = 0) {
+    @discardableResult func encode(_ buffer: MTLCommandBuffer, into texture: MTLTexture, input: MTLTexture?,
+                panel: Panel, fade: SIMD4<Float>, pattern: Bool, frame: Int, level: Float = 0, channel: Int = 0) -> Bool {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = texture
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,1)
         pass.colorAttachments[0].storeAction = .store
-        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encoder.setRenderPipelineState(pipeline)
         if meshes[channel]?.panel != panel {
             let vertices = panel.geo?.vertices ?? panel.vertices
             guard let storage = device.makeBuffer(bytes: vertices, length: vertices.count * 16) else {
                 encoder.endEncoding()
-                return
+                return false
             }
             meshes[channel] = Mesh(panel:panel, buffer:storage, count:vertices.count/2,
                                    parameters:panel.geo?.uniforms ?? [.zero])
         }
-        guard let mesh = meshes[channel] else { encoder.endEncoding(); return }
+        guard let mesh = meshes[channel] else { encoder.endEncoding(); return false }
         encoder.setVertexBuffer(mesh.buffer, offset:0, index:0)
         var args = [fade, SIMD4<Float>(pattern ? 1 : 0, Float(frame % 1000000), level, input == nil ? 0 : 1),
                     SIMD4(Float(panel.left), Float(panel.right), Float(panel.curve), Float(panel.gamma)),
@@ -222,6 +222,19 @@ final class WallGPU {
         encoder.setFragmentTexture(input ?? blank, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: mesh.count)
         encoder.endEncoding()
+        return true
+    }
+}
+
+// Immutable after encoding. Only the main actor presents completed drawables.
+private struct WallBatch: @unchecked Sendable {
+    let surfaces: [CAMetalDrawable]
+    @MainActor func present() {
+        guard surfaces.count == 3 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for surface in surfaces { surface.present() }
+        CATransaction.commit()
     }
 }
 
@@ -249,11 +262,14 @@ final class WallRenderer: ObservableObject {
     private var windows: [NSWindow] = []
     private var outputs: [WallView] = []
     private var presentation = WallPresentation()
+    private var pendingBatch: UUID?
+    private(set) var presentedBatches = 0
     private var fallback = WallImageOutput()
     @Published var compatibility = false {
         didSet {
             guard oldValue != compatibility else { return }
             presentation.reset()
+            pendingBatch = nil
             fallback = WallImageOutput()
             for view in outputs {
                 view.isHidden = compatibility
@@ -309,6 +325,12 @@ final class WallRenderer: ObservableObject {
             windows.append(window)
             window.orderFrontRegardless()
             surface.syncDrawableSize()
+            if let layer = surface.layer as? CAMetalLayer {
+                layer.presentsWithTransaction = true
+                layer.displaySyncEnabled = true
+                layer.maximumDrawableCount = 3
+                layer.isOpaque = true
+            }
         }
         message = ""
         outputStatus = "3面の表示を確認中"
@@ -316,6 +338,8 @@ final class WallRenderer: ObservableObject {
 
     func close() {
         presentation.reset()
+        pendingBatch = nil
+        presentedBatches = 0
         fallback = WallImageOutput()
         outputs.removeAll()
         windows.forEach { $0.close() }
@@ -372,18 +396,22 @@ final class WallRenderer: ObservableObject {
         let generation = presentation.generation
         let images = compatibility && active ? fallback : nil
         let copying = images?.prepare(device:gpu.device, sizes:outputs.map(\.drawableSize)) == true
+        // Never block the main actor waiting for drawables held by our completion task.
+        let submit = active && images == nil && pendingBatch == nil
+        var surfaces: [CAMetalDrawable] = []
         var count = 0
+        var imagesEncoded = 0
         for (slot, view) in views.enumerated() {
             if slot < outputs.count, let images {
                 if copying {
-                    gpu.encode(buffer, into:images.textures[slot], input:source, panel:panels[slot],
-                               fade:fade, pattern:pattern, frame:frame, level:level, channel:slot)
-                    count += 1
+                    if gpu.encode(buffer, into:images.textures[slot], input:source, panel:panels[slot],
+                               fade:fade, pattern:pattern, frame:frame, level:level, channel:slot) { count += 1; imagesEncoded += 1 }
                 }
                 continue
             }
+            if slot < outputs.count && (!submit || view.isHidden) { continue }
             guard let layer = view.layer as? CAMetalLayer, let drawable = layer.nextDrawable() else { continue }
-            gpu.encode(buffer, into: drawable.texture, input: source, panel: panels[view.index], fade: fade, pattern: pattern, frame: frame, level: level, channel:view.index)
+            guard gpu.encode(buffer, into: drawable.texture, input: source, panel: panels[view.index], fade: fade, pattern: pattern, frame: frame, level: level, channel:view.index) else { continue }
             if slot < outputs.count {
                 drawable.addPresentedHandler { [weak self] shown in
                     let time = shown.presentedTime
@@ -391,10 +419,16 @@ final class WallRenderer: ObservableObject {
                         self?.presentation.record(slot, at:time, generation:generation)
                     }
                 }
+                surfaces.append(drawable)
+            } else {
+                buffer.present(drawable)
             }
-            buffer.present(drawable)
             count += 1
         }
+        let batch = surfaces.count == 3 ? WallBatch(surfaces: surfaces) : nil
+        let token = batch.map { _ in UUID() }
+        if let token { pendingBatch = token }
+        let copyComplete = copying && imagesEncoded == 3
         let now = CACurrentMediaTime()
         if active && now - lastStatusUpdate > 0.25 {
             let status = (compatibility ? "互換 · " : "") + presentation.summary(at:now)
@@ -408,11 +442,18 @@ final class WallRenderer: ObservableObject {
             withExtendedLifetime(lease) {}
             let duration = (cmd.gpuEndTime-cmd.gpuStartTime)*1000
             let failed = cmd.status == .error
-            let frames = copying && !failed ? images?.readImages() : nil
+            let frames = copyComplete && !failed ? images?.readImages() : nil
             Task { @MainActor in
+                if let token, let batch, let self, self.pendingBatch == token {
+                    self.pendingBatch = nil
+                    if !failed && self.presentation.generation == generation {
+                        batch.present()
+                        self.presentedBatches += 1
+                    }
+                }
                 if copying, let images, let self, self.fallback === images {
                     images.busy = false
-                    if let frames, self.presentation.generation == generation {
+                    if let frames, frames.count == 3, frames.allSatisfy({ $0 != nil }), self.presentation.generation == generation {
                         CATransaction.begin()
                         CATransaction.setDisableActions(true)
                         for (i, frame) in frames.enumerated() {

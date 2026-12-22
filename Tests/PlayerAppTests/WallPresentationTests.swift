@@ -49,6 +49,27 @@ extension WallPresentationTests {
             if renderer.outputStatus.contains("パターン表示中") { break }
         }
         XCTAssertEqual(renderer.outputStatus,"3面 パターン表示中")
+        // Let the last submitted batch finish, then withhold one output.
+        try await Task.sleep(for:.milliseconds(100))
+        let views = NSApp.windows.compactMap { $0.contentView?.subviews.first as? WallView }
+            .filter { $0.window?.isVisible == true && $0.window?.level == .screenSaver }
+        XCTAssertEqual(views.count, 3)
+        let withheld = try XCTUnwrap(views.first)
+        let before = renderer.presentedBatches
+        XCTAssertGreaterThan(before, 0)
+        withheld.isHidden = true
+        for _ in 0..<8 {
+            renderer.render(engine)
+            try await Task.sleep(for:.milliseconds(20))
+        }
+        XCTAssertEqual(renderer.presentedBatches, before)
+        withheld.isHidden = false
+        for _ in 0..<120 {
+            renderer.render(engine)
+            try await Task.sleep(for:.milliseconds(20))
+        }
+        XCTAssertGreaterThan(renderer.presentedBatches, before + 30)
+        XCTAssertEqual(renderer.outputStatus,"3面 パターン表示中")
         renderer.compatibility = true
         for _ in 0..<90 {
             renderer.render(engine)
