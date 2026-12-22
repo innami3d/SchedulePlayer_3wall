@@ -94,7 +94,14 @@ extension PlaybackEngine {
     }
 
     func applyProfile(_ value: WallProfile, start: Bool) {
-        walls.panels = value.panels
+        var converted = value.panels
+        var legacy = false
+        for i in converted.indices where converted[i].geo == nil {
+            let device = value.screens.isEmpty ? nil : value.screens[i]
+            converted[i].geo = converted[i].convertedGeo(index:i,screen:device)
+            legacy = true
+        }
+        walls.panels = converted
         displayTest.refresh(controlWindow)
         if let route = value.route(screenMap()) {
             displayTest.route = route
@@ -103,6 +110,7 @@ extension PlaybackEngine {
         } else {
             walls.message = "補正を復元しました。出力先を選択してください"
         }
+        if legacy { walls.message += " 旧設定を変換しました。投影位置と色を確認してください。" }
     }
 
     func rememberMapping() {

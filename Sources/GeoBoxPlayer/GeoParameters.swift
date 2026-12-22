@@ -99,3 +99,58 @@ struct GeoParameters: Codable, Equatable {
                 corner.scaled(width,height),picture] + offsets.map { $0.vector(255) }
     }
 }
+
+extension Panel {
+    static func geoThirds() -> [Panel] {
+        thirds().enumerated().map { index, panel in
+            var result = panel
+            var parameters = GeoParameters()
+            parameters.panH = index + 1
+            result.geo = parameters
+            return result
+        }
+    }
+
+    // Older profiles used normalized crop and output rectangles. Keep the
+    // original fields for round trips and convert on import only.
+    func convertedGeo(index: Int, screen: WallProfile.Screen?) -> GeoParameters {
+        var g = GeoParameters()
+        if let screen, screen.width <= 16384, screen.height <= 16384 {
+            g.width = screen.width
+            g.height = screen.height
+        }
+        g.panH = index + 1
+        func px(_ v: CGFloat, _ size: Int, _ limit: Int) -> Int {
+            min(limit,max(-limit,Int((v*CGFloat(size)).rounded())))
+        }
+        if crop == CGRect(x:0,y:0,width:1,height:1) {
+            g.zoomH = 1; g.panH = 1
+        } else {
+            g.panH = min(3,max(1,Int(crop.midX*3)+1))
+            let base = g.crop
+            g.overlap = GeoSides(left:px(base.minX-crop.minX,g.inputW,1800),
+                                 right:px(crop.maxX-base.maxX,g.inputW,1800),
+                                 top:px(base.minY-crop.minY,g.inputH,1800),
+                                 bottom:px(crop.maxY-base.maxY,g.inputH,1800))
+            if g.crop.size.width <= 0 || g.crop.size.height <= 0 { g.overlap = GeoSides() }
+        }
+        func edgeWidth(_ v:CGFloat) -> Int { v == 0 ? 0 : max(50,px(v,g.width,1920)) }
+        g.edge = GeoSides(left:edgeWidth(left),right:edgeWidth(right))
+        g.shift = GeoSides(left:px(maskLeft,g.width,500),right:px(maskRight,g.width,500),
+                           top:px(maskTop,g.height,500),bottom:px(maskBottom,g.height,500))
+        g.transition = GeoRGB(px(gamma,100,300))
+        g.offsets[4] = GeoRGB(px(lift,255,255))
+        g.colorGain.r = px(red*gain,100,200)
+        g.colorGain.g = px(green*gain,100,200)
+        g.colorGain.b = px(blue*gain,100,200)
+        if mesh != Panel.grid { g.resize(3) }
+        for i in g.points.indices {
+            let origin = g.origin(i)
+            let p = g.columns == 2 ? corners[i] : project(mesh[i]).0
+            g.points[i] = CGPoint(x:px(output.minX+p.x*output.width-origin.x,g.width,600),
+                                  y:px(output.minY+p.y*output.height-origin.y,g.height,400))
+        }
+        if !g.valid { g.resize(2) }
+        return g
+    }
+}

@@ -43,33 +43,52 @@ import SwiftUI
 
 extension WallTests {
     @MainActor func testGeoEditorAndVenueFile() throws {
-        var panels = Panel.thirds()
+        var panels = Panel.geoThirds()
         for i in panels.indices {
-            panels[i].enableGeo(true,index:i,input:CGSize(width:5760,height:1080),outputSize:CGSize(width:1920,height:1080))
-            XCTAssertEqual(panels[i].activeGeo?.panH,i+1)
-            XCTAssertEqual(panels[i].activeGeo?.inputW,5760)
+            panels[i].geo?.inputW = 5760
+            XCTAssertEqual(panels[i].geo?.panH,i+1)
+            XCTAssertEqual(panels[i].geo?.inputW,5760)
         }
         panels[1].geo?.edge.left = 320
         panels[1].geo?.resize(9)
         panels[1].geo?.points[15].x = -30
         panels[1].geo?.offsets[4].b = 22
-        panels[1].enableGeo(false,index:1,input:nil,outputSize:nil)
-        XCTAssertNil(panels[1].activeGeo)
         let profile = WallProfile(panels:panels,screens:[])
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mapping")
         defer { try? FileManager.default.removeItem(at:url) }
         try JSONEncoder().encode(profile).write(to:url,options:.atomic)
-        var restored = try WallProfile.read(url)
+        let restored = try WallProfile.read(url)
         XCTAssertEqual(restored,profile)
-        restored.panels[1].enableGeo(true,index:1,input:nil,outputSize:nil)
-        XCTAssertEqual(restored.panels[1].activeGeo?.edge.left,320)
-        XCTAssertEqual(restored.panels[1].activeGeo?.points[15].x,-30)
-        XCTAssertEqual(restored.panels[1].activeGeo?.offsets[4].b,22)
+        XCTAssertEqual(restored.panels[1].geo?.edge.left,320)
+        XCTAssertEqual(restored.panels[1].geo?.points[15].x,-30)
+        XCTAssertEqual(restored.panels[1].geo?.offsets[4].b,22)
         for tab in 0...3 {
             let view = NSHostingView(rootView: GeoEditor(panel:.constant(restored.panels[1]),tab:tab))
             view.frame = CGRect(x:0,y:0,width:920,height:270)
             view.layoutSubtreeIfNeeded()
             XCTAssertGreaterThan(view.fittingSize.height,20)
         }
+    }
+}
+
+extension WallTests {
+    @MainActor func testAlwaysGeoOnNewAndImportedPanels() throws {
+        let store = PlayerStore(restoreLastProject:false)
+        let engine = store.engine
+        XCTAssertEqual(engine.walls.panels.compactMap { $0.geo?.panH },[1,2,3])
+        var legacy = Panel.thirds()
+        legacy[0].right = 0.1
+        legacy[1].corners[0].x = 0.1
+        legacy[2].geo = GeoParameters()
+        legacy[2].geo?.pitch = 84
+        let value = try WallProfile(panels:legacy,screens:[]).validated()
+        engine.applyProfile(value,start:false)
+        let saved = try engine.profile()
+        XCTAssertEqual(saved.panels.compactMap { $0.geo }.count,3)
+        XCTAssertEqual(saved.panels[0].geo?.edge.right,192)
+        XCTAssertEqual(saved.panels[1].geo?.points[0].x,192)
+        XCTAssertEqual(saved.panels[2].geo?.pitch,84)
+        engine.applyProfile(saved,start:false)
+        XCTAssertEqual(engine.walls.panels,saved.panels)
     }
 }

@@ -7,19 +7,6 @@ import SwiftUI
 
 struct Panel: Codable, Equatable {
     var geo: GeoParameters?
-    var geoEnabled: Bool?
-    var activeGeo: GeoParameters? { geoEnabled == false ? nil : geo }
-
-    mutating func enableGeo(_ enabled: Bool, index: Int, input: CGSize?, outputSize: CGSize?) {
-        if enabled && geo == nil {
-            var g = GeoParameters()
-            g.panH = index + 1
-            if let input { g.inputW = Int(input.width); g.inputH = Int(input.height) }
-            if let outputSize { g.width = Int(outputSize.width); g.height = Int(outputSize.height) }
-            if g.valid { geo = g }
-        }
-        geoEnabled = enabled
-    }
     var lift: CGFloat = 0
     var gain: CGFloat = 1
     var red: CGFloat = 1
@@ -206,7 +193,7 @@ final class WallGPU {
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.setRenderPipelineState(pipeline)
-        let vertices = panel.activeGeo?.vertices ?? panel.vertices
+        let vertices = panel.geo?.vertices ?? panel.vertices
         if vertices.count * 16 > 4096 {
             guard let storage = device.makeBuffer(bytes: vertices, length: vertices.count * 16) else { encoder.endEncoding(); return }
             encoder.setVertexBuffer(storage, offset: 0, index: 0)
@@ -215,7 +202,7 @@ final class WallGPU {
                     SIMD4(Float(panel.left), Float(panel.right), Float(panel.curve), Float(panel.gamma)),
                     SIMD4(Float(panel.red*panel.gain), Float(panel.green*panel.gain), Float(panel.blue*panel.gain), Float(panel.lift)),
                     SIMD4(Float(panel.maskLeft), Float(panel.maskRight), Float(panel.maskTop), Float(panel.maskBottom))]
-        args += panel.activeGeo?.uniforms ?? [.zero]
+        args += panel.geo?.uniforms ?? [.zero]
         args.append(SIMD4(Float(texture.width),Float(texture.height),0,0))
         encoder.setFragmentBytes(args, length: args.count * 16, index: 0)
         encoder.setFragmentTexture(input ?? blank, index: 0)
@@ -226,7 +213,7 @@ final class WallGPU {
 
 @MainActor
 final class WallRenderer: ObservableObject {
-    @Published var panels = Panel.thirds()
+    @Published var panels = Panel.geoThirds()
     @Published var level: Float = 0
     @Published var pattern = false
     @Published var message = ""
